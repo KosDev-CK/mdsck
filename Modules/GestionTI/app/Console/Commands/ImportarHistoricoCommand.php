@@ -10,6 +10,7 @@ use Modules\GestionTI\Models\Area;
 use Modules\GestionTI\Models\Asset;
 use Modules\GestionTI\Models\AssetAssignment;
 use Modules\GestionTI\Models\AssetCompliance;
+use Modules\GestionTI\Models\EbsRequisition;
 use Modules\GestionTI\Models\Empleado;
 use Modules\GestionTI\Models\Empresa;
 use Modules\GestionTI\Models\EstatusActivo;
@@ -45,11 +46,11 @@ use Throwable;
 class ImportarHistoricoCommand extends Command
 {
     protected $signature = 'gestionti:importar-historico
-        {--path= : Ruta al .xlsx histórico (default: storage/app/imports/Inventario_20210622.xlsx)}
+        {--path= : Ruta al .xlsx de inventario (default: storage/app/imports/Inventario_20210622.xlsx)}
         {--dry-run : Corre todo dentro de una transacción que se revierte al final, sin persistir nada}
         {--report= : Ruta de salida del reporte de reconciliación .xlsx}';
 
-    protected $description = 'Migra de una sola vez el Excel histórico de inventario TI hacia los catálogos y Asset/AssetCompliance/AssetAssignment.';
+    protected $description = 'Importa/actualiza el Excel de inventario TI hacia los catálogos y Asset/AssetCompliance/AssetAssignment (re-ejecutable: reconcilia por número de serie).';
 
     private const SHEET_NAME = 'Activos';
 
@@ -155,6 +156,10 @@ class ImportarHistoricoCommand extends Command
      * en la rama "fuera de alcance" y se migra tal cual, de solo consulta.
      */
     private const TIPO_HOMOLOGACION = [
+        // Nombres canónicos tal cual (las hojas "Stock" del Excel nuevo traen "Laptop").
+        'Laptop' => ['nombre' => 'Laptop', 'en_alcance' => true],
+        'PC de Escritorio' => ['nombre' => 'PC de Escritorio', 'en_alcance' => true],
+        'Desktop' => ['nombre' => 'PC de Escritorio', 'en_alcance' => true],
         'Portátil' => ['nombre' => 'Laptop', 'en_alcance' => true],
         'Sobremesa' => ['nombre' => 'PC de Escritorio', 'en_alcance' => true],
         'Monitor' => ['nombre' => 'Monitor', 'en_alcance' => true],
@@ -173,6 +178,34 @@ class ImportarHistoricoCommand extends Command
         'para reasignar' => 'en_stock',
         'reasignado de recuperación' => 'asignado',
         'reasignado de recuperacion' => 'asignado',
+    ];
+
+    /**
+     * Hojas "Stock" del Excel actualizado: equipos nuevos en bodega. Casi todos
+     * ya vienen también en "Activos"; solo se dan de alta (en_stock, sin
+     * asignación) los que no están en Activos ni en la base. Layout por hoja.
+     */
+    private const STOCK_SHEETS = [
+        'Stock JAD' => [
+            'first' => 3,
+            'cols' => ['tipo' => 'A', 'marca' => 'B', 'modelo' => 'C', 'serie' => 'D', 'wifi' => 'E', 'eth' => 'F', 'proc' => 'G', 'gen' => 'H', 'disco' => 'I', 'ram' => 'J', 'so' => 'K', 'adq' => 'L', 'nota' => 'N', 'obs' => 'O'],
+        ],
+        'Stock NVO Proveedor Iqteck' => [
+            'first' => 3,
+            'cols' => ['tipo' => 'A', 'marca' => 'B', 'modelo' => 'C', 'serie' => 'D', 'wifi' => 'E', 'eth' => 'F', 'proc' => 'G', 'gen' => 'H', 'disco' => 'I', 'ram' => 'J', 'so' => 'K', 'adq' => 'L', 'nota' => 'N', 'obs' => 'O'],
+        ],
+        'Stock Stellantis' => [
+            'first' => 4,
+            'cols' => ['tipo' => 'P', 'marca' => 'Q', 'modelo' => 'R', 'serie' => 'S', 'host' => 'V', 'wifi' => 'W', 'eth' => 'X', 'proc' => 'Y', 'gen' => 'Z', 'disco' => 'AA', 'ram' => 'AB', 'so' => 'AC', 'adq' => 'AD', 'nota' => 'AF', 'obs' => 'AR'],
+        ],
+    ];
+
+    private const STOCK_ROW_CAP = 2000;
+
+    /** Valores de la columna A ("Empleado") que describen el estado del equipo, no a una persona. */
+    private const PLACEHOLDERS_ESTADO = [
+        'pendiente', 'no aplica', 'na', 'n/a', 'disponible', 'diponible', 'resguardo', 'resguardado',
+        'no localizado', 'no procede', 'diagnostico', 'diagnóstico',
     ];
 
     private const DRY_RUN_SENTINEL = '__gestionti_importar_historico_dry_run__';
@@ -215,6 +248,29 @@ class ImportarHistoricoCommand extends Command
 
     private array $estatusIdByCodigo = [];
 
+    /** @var array<string, array{id:int, origen:string}> serie normalizada => activo existente en BD */
+    private array $serieIndex = [];
+
+    /** @var array<int, bool> asset_id => tiene alguna asignación registrada desde el portal */
+    private array $portalManaged = [];
+
+    /** @var list<array{id:int, tipo:?int, marca:?int, modelo:?int, host:?string, empleado:string}> activos históricos sin serie */
+    private array $sinSerieCandidates = [];
+
+    /** @var array<int, bool> activos ya tocados en esta corrida (evita empatar dos filas con el mismo activo) */
+    private array $touchedAssetIds = [];
+
+    /** @var array<string, bool> series ya vistas en esta corrida */
+    private array $seriesVistas = [];
+
+    /** @var array<string, bool> series presentes en la hoja Activos de este archivo */
+    private array $seriesActivos = [];
+
+    /** @var array<string, bool> folios de requisiciones de EBS ya importadas */
+    private array $ebsCodes = [];
+
+    private ?Spreadsheet $workbook = null;
+
     public function handle(): int
     {
         $this->dryRun = (bool) $this->option('dry-run');
@@ -237,7 +293,7 @@ class ImportarHistoricoCommand extends Command
         ini_set('memory_limit', '1024M');
 
         try {
-            $sheet = $this->loadActivosSheet($path);
+            $sheet = $this->loadWorkbook($path);
         } catch (Throwable $e) {
             $this->error('No se pudo leer el archivo Excel: '.$e->getMessage());
 
@@ -273,6 +329,7 @@ class ImportarHistoricoCommand extends Command
         try {
             DB::transaction(function () use ($sheet, $lastRow): void {
                 $this->importRows($sheet, $lastRow);
+                $this->importStockSheets();
                 $this->resolveJerarquia();
 
                 if ($this->dryRun) {
@@ -310,8 +367,17 @@ class ImportarHistoricoCommand extends Command
             'empleados_creados' => 0,
             'empleados_actualizados' => 0,
             'assets_creados' => 0,
+            'assets_actualizados' => 0,
+            'assets_omitidos_portal' => 0,
+            'series_repetidas_archivo' => 0,
+            'filas_sin_serie' => 0,
             'asset_compliances_creados' => 0,
             'asset_assignments_creados' => 0,
+            'asignaciones_reasignadas' => 0,
+            'filas_empleado_no_numerico' => 0,
+            'sic_folios_ligados' => 0,
+            'sic_folios_no_encontrados' => 0,
+            'stock_creados' => 0,
             'costos_no_numericos' => 0,
             'estatus_no_mapeados' => 0,
             'modelos_omitidos_por_marca' => 0,
@@ -340,6 +406,12 @@ class ImportarHistoricoCommand extends Command
             'sin_numero_empleado' => [],
             'sin_tipo_equipo' => [],
             'errores_fila' => [],
+            'omitidos_portal' => [],
+            'series_repetidas' => [],
+            'reasignaciones' => [],
+            'empleado_no_numerico' => [],
+            'sic_no_encontrados' => [],
+            'stock_creado' => [],
         ];
 
         $this->jerarquiaRaw = [];
@@ -362,22 +434,38 @@ class ImportarHistoricoCommand extends Command
         $this->validadorCache = [];
         $this->tipoEquipoCache = [];
         $this->estatusIdByCodigo = [];
+        $this->serieIndex = [];
+        $this->portalManaged = [];
+        $this->sinSerieCandidates = [];
+        $this->touchedAssetIds = [];
+        $this->seriesVistas = [];
+        $this->seriesActivos = [];
+        $this->ebsCodes = [];
+        $this->workbook = null;
     }
 
-    private function loadActivosSheet(string $path): Worksheet
+    /**
+     * Carga la hoja "Activos" y, si existen, las hojas "Stock" (el archivo
+     * viejo no las traía). El resto de las hojas (Bajas, Donaciones, Compras)
+     * no se leen: están fuera del alcance de esta importación.
+     */
+    private function loadWorkbook(string $path): Worksheet
     {
         $reader = IOFactory::createReaderForFile($path);
         $reader->setReadDataOnly(true);
         $reader->setReadFilter(new RowRangeReadFilter(self::ROW_SCAN_CAP));
 
-        $spreadsheet = $reader->load($path);
-        $sheet = $spreadsheet->getSheetByName(self::SHEET_NAME);
+        $available = $reader->listWorksheetNames($path);
+        $wanted = array_values(array_intersect($available, array_merge([self::SHEET_NAME], array_keys(self::STOCK_SHEETS))));
 
-        if (! $sheet) {
+        if (! in_array(self::SHEET_NAME, $wanted, true)) {
             throw new \RuntimeException('El archivo no tiene una hoja llamada "'.self::SHEET_NAME.'".');
         }
 
-        return $sheet;
+        $reader->setLoadSheetsOnly($wanted);
+        $this->workbook = $reader->load($path);
+
+        return $this->workbook->getSheetByName(self::SHEET_NAME);
     }
 
     private function detectLastDataRow(Worksheet $sheet): int
@@ -435,6 +523,62 @@ class ImportarHistoricoCommand extends Command
                 );
             }
         }
+
+        $this->preloadAssetIndexes();
+    }
+
+    /**
+     * Índices para reconciliar en vez de duplicar: activos existentes por
+     * número de serie normalizado, activos con asignaciones hechas desde el
+     * portal (no se pisan), activos históricos sin serie (clave de respaldo) y
+     * folios de las requisiciones de EBS ya importadas.
+     */
+    private function preloadAssetIndexes(): void
+    {
+        foreach (Asset::query()->whereNotNull('numero_serie')->get(['id', 'numero_serie', 'origen_tipo']) as $asset) {
+            $key = $this->normSerie($asset->numero_serie);
+
+            if ($key !== '' && ! isset($this->serieIndex[$key])) {
+                $this->serieIndex[$key] = ['id' => $asset->id, 'origen' => (string) $asset->origen_tipo];
+            }
+        }
+
+        $this->portalManaged = AssetAssignment::query()
+            ->whereNotNull('registrado_por_user_id')
+            ->distinct()
+            ->pluck('asset_id')
+            ->mapWithKeys(fn ($id) => [(int) $id => true])
+            ->all();
+
+        $openByAsset = DB::table('asset_assignments')
+            ->join('empleados', 'empleados.id', '=', 'asset_assignments.empleado_id')
+            ->whereNull('asset_assignments.fecha_devolucion')
+            ->pluck('empleados.numero_empleado', 'asset_assignments.asset_id')
+            ->all();
+
+        foreach (Asset::query()->whereNull('numero_serie')->where('origen_tipo', 'migracion_historica')->orderBy('id')->get(['id', 'tipo_equipo_id', 'marca_id', 'modelo_id', 'especificaciones']) as $asset) {
+            $this->sinSerieCandidates[] = [
+                'id' => $asset->id,
+                'tipo' => $asset->tipo_equipo_id,
+                'marca' => $asset->marca_id,
+                'modelo' => $asset->modelo_id,
+                'host' => $asset->especificaciones['hostname'] ?? null,
+                'empleado' => (string) ($openByAsset[$asset->id] ?? ''),
+            ];
+        }
+
+        foreach (EbsRequisition::query()->whereNotNull('code')->pluck('code') as $code) {
+            $code = trim((string) $code);
+
+            if ($code !== '') {
+                $this->ebsCodes[$code] = true;
+            }
+        }
+    }
+
+    private function normSerie(?string $serie): string
+    {
+        return strtoupper((string) preg_replace('/\s+/', '', (string) $serie));
     }
 
     private function importRows(Worksheet $sheet, int $lastRow): void
@@ -485,6 +629,10 @@ class ImportarHistoricoCommand extends Command
         $empleadoId = null;
 
         if ($numeroEmpleado !== '') {
+            if (! preg_match('/^\d+$/', $numeroEmpleado)) {
+                $this->registrarEmpleadoNoNumerico($row, $numeroEmpleado, $nombre, $correo, $get(self::COL_SERIE), $get(self::COL_TIPO), $get(self::COL_UBICACION));
+            }
+
             $empleado = Empleado::updateOrCreate(
                 ['numero_empleado' => $numeroEmpleado],
                 [
@@ -526,6 +674,12 @@ class ImportarHistoricoCommand extends Command
                 'nombre' => $nombre,
                 'numero_serie' => $get(self::COL_SERIE),
             ];
+        }
+
+        $serieKey = $this->normSerie($get(self::COL_SERIE));
+
+        if ($serieKey !== '') {
+            $this->seriesActivos[$serieKey] = true;
         }
 
         $tipoRaw = $get(self::COL_TIPO);
@@ -589,60 +743,350 @@ class ImportarHistoricoCommand extends Command
             }
         }
 
-        // El generador de `codigo` solo necesita el `nombre` del tipo (para
-        // resolver el slug) — se arma una instancia transitoria en vez de
-        // volver a consultar `TipoEquipo` por id, ya resuelta arriba vía
-        // `resolveTipoEquipo()`. Ver Asset::generateCodigo() — extraído de
-        // este comando en Fase 3 (etapa 3, Recepción de Proveedor) para que
-        // ambos compartan la misma secuencia y no colisionen en `codigo`.
-        $codigo = Asset::generateCodigo(new TipoEquipo(['nombre' => $tipoCanonicalNombre]));
+        $serieRaw = $this->nullableString($get(self::COL_SERIE));
+        $notaRaw = $this->nullableString($get(self::COL_NOTA_ADQUISICION));
+        $estatusId = $this->resolveEstatus($get(self::COL_ESTATUS), $row, $numeroEmpleado);
 
-        $asset = Asset::create([
-            'codigo' => $codigo,
+        $atributos = [
             'tipo_equipo_id' => $tipoEquipoId,
             'marca_id' => $marcaId,
             'modelo_id' => $modeloId,
-            'numero_serie' => $this->nullableString($get(self::COL_SERIE)),
-            'service_tag' => null,
+            'numero_serie' => $serieRaw,
             'especificaciones' => $especificaciones,
             'costo_adquisicion' => $costo,
-            'origen_tipo' => 'migracion_historica',
             'vendor_id' => $proveedorId,
             'fecha_alta_stock' => $this->parseExcelDate($get(self::COL_ADQUISICION)),
             'ubicacion_actual_id' => $ubicacionId,
-            'estatus_id' => $this->resolveEstatus($get(self::COL_ESTATUS), $row, $numeroEmpleado),
+            'estatus_id' => $estatusId,
             'propiedad_id' => $propiedadId,
-            'nota_adquisicion_original' => $this->nullableString($get(self::COL_NOTA_ADQUISICION)),
+            'nota_adquisicion_original' => $notaRaw,
+        ];
+
+        $compliance = [
+            'crowdstrike' => $this->parseTriStateBool($get(self::COL_CROWDSTRIKE)),
+            'bitlocker' => $this->parseTriStateBool($get(self::COL_BITLOCKER)),
+            'licencia_1_id' => $licencia1Id,
+            'licencia_2_id' => $licencia2Id,
+            'mantenimiento_preventivo' => $this->parseExcelDate($get(self::COL_MTTO_PREVENTIVO)),
+            'fecha_validacion' => $this->parseExcelDate($get(self::COL_FECHA_VALIDACION)),
+            'validado_por_id' => $validadorId,
+        ];
+
+        // Reconciliación por número de serie normalizado (respaldo para filas sin
+        // serie: tipo + marca + modelo + hostname + empleado). Una serie ya vista
+        // en esta misma corrida es un error del archivo, no un activo nuevo.
+        if ($serieKey !== '' && isset($this->seriesVistas[$serieKey])) {
+            $this->summary['series_repetidas_archivo']++;
+            $this->report['series_repetidas'][] = [
+                'fila_excel' => $row,
+                'numero_empleado' => $numeroEmpleado,
+                'numero_serie' => $serieRaw,
+            ];
+
+            return;
+        }
+
+        if ($serieKey === '') {
+            $this->summary['filas_sin_serie']++;
+        } else {
+            $this->seriesVistas[$serieKey] = true;
+        }
+
+        $existing = $this->findExistingAsset($serieKey, $tipoEquipoId, $marcaId, $modeloId, $especificaciones['hostname'], $numeroEmpleado);
+
+        if ($existing !== null && ($existing['origen'] !== 'migracion_historica' || isset($this->portalManaged[$existing['id']]))) {
+            // Lo que entró por Recepción / registro manual o ya se asignó desde el
+            // portal es del portal: el Excel no lo toca.
+            $this->touchedAssetIds[$existing['id']] = true;
+            $this->summary['assets_omitidos_portal']++;
+            $this->report['omitidos_portal'][] = [
+                'fila_excel' => $row,
+                'numero_serie' => $serieRaw,
+                'numero_empleado' => $numeroEmpleado,
+                'motivo' => $existing['origen'] !== 'migracion_historica'
+                    ? 'Origen: '.$existing['origen']
+                    : 'Con asignaciones registradas desde el portal',
+            ];
+
+            return;
+        }
+
+        $sicFolio = $empleadoId !== null ? $this->resolveSicFolio($notaRaw, $row, $numeroEmpleado) : null;
+
+        if ($existing !== null) {
+            $asset = Asset::findOrFail($existing['id']);
+            $asset->update($atributos);
+            $this->touchedAssetIds[$asset->id] = true;
+            $this->summary['assets_actualizados']++;
+
+            AssetCompliance::updateOrCreate(['asset_id' => $asset->id], $compliance);
+
+            if ($empleadoId !== null) {
+                $this->reconciliarAsignacion($asset, $empleadoId, $this->nullableString($get(self::COL_OBSERVACIONES)), $sicFolio, $row, $numeroEmpleado);
+            }
+
+            return;
+        }
+
+        // El generador de `codigo` solo necesita el `nombre` del tipo (para
+        // resolver el slug) — se arma una instancia transitoria en vez de
+        // volver a consultar `TipoEquipo` por id. Ver Asset::generateCodigo().
+        $asset = Asset::create($atributos + [
+            'codigo' => Asset::generateCodigo(new TipoEquipo(['nombre' => $tipoCanonicalNombre])),
+            'service_tag' => null,
+            'origen_tipo' => 'migracion_historica',
         ]);
 
+        $this->touchedAssetIds[$asset->id] = true;
         $this->summary['assets_creados']++;
 
-        AssetCompliance::firstOrCreate(
-            ['asset_id' => $asset->id],
-            [
-                'crowdstrike' => $this->parseTriStateBool($get(self::COL_CROWDSTRIKE)),
-                'bitlocker' => $this->parseTriStateBool($get(self::COL_BITLOCKER)),
-                'licencia_1_id' => $licencia1Id,
-                'licencia_2_id' => $licencia2Id,
-                'mantenimiento_preventivo' => $this->parseExcelDate($get(self::COL_MTTO_PREVENTIVO)),
-                'fecha_validacion' => $this->parseExcelDate($get(self::COL_FECHA_VALIDACION)),
-                'validado_por_id' => $validadorId,
-            ]
-        );
-
+        AssetCompliance::firstOrCreate(['asset_id' => $asset->id], $compliance);
         $this->summary['asset_compliances_creados']++;
 
         if ($empleadoId !== null) {
-            AssetAssignment::create([
-                'asset_id' => $asset->id,
-                'empleado_id' => $empleadoId,
-                'fecha_asignacion' => null,
-                'fecha_devolucion' => null,
-                'observaciones' => $this->nullableString($get(self::COL_OBSERVACIONES)),
-            ]);
-
-            $this->summary['asset_assignments_creados']++;
+            $this->crearAsignacion($asset, $empleadoId, $this->nullableString($get(self::COL_OBSERVACIONES)), $sicFolio);
         }
+    }
+
+    /** @return array{id:int, origen:string}|null */
+    private function findExistingAsset(string $serieKey, ?int $tipoId, ?int $marcaId, ?int $modeloId, ?string $host, string $numeroEmpleado): ?array
+    {
+        if ($serieKey !== '') {
+            return $this->serieIndex[$serieKey] ?? null;
+        }
+
+        foreach ($this->sinSerieCandidates as $candidate) {
+            if (isset($this->touchedAssetIds[$candidate['id']])) {
+                continue;
+            }
+
+            if ($candidate['tipo'] === $tipoId
+                && $candidate['marca'] === $marcaId
+                && $candidate['modelo'] === $modeloId
+                && ($candidate['host'] ?? null) === $host
+                && $candidate['empleado'] === $numeroEmpleado) {
+                return ['id' => $candidate['id'], 'origen' => 'migracion_historica'];
+            }
+        }
+
+        return null;
+    }
+
+    private function crearAsignacion(Asset $asset, int $empleadoId, ?string $observaciones, ?string $sicFolio): void
+    {
+        AssetAssignment::create([
+            'asset_id' => $asset->id,
+            'empleado_id' => $empleadoId,
+            'fecha_asignacion' => null,
+            'fecha_devolucion' => null,
+            'observaciones' => $observaciones,
+            // Solo si el folio ya existe como requisición de EBS; sin liga a línea
+            // (cobertura "por ligar" hasta que se ligue desde Asignación de Activo).
+            'sic_folio' => $sicFolio,
+        ]);
+
+        $this->summary['asset_assignments_creados']++;
+    }
+
+    /**
+     * Asignación vigente vs. Excel: mismo empleado → solo completa folio /
+     * observaciones faltantes; otro empleado → cierra la vigente (devolución
+     * hoy) y abre la nueva. Sin empleado en el Excel no se toca nada.
+     */
+    private function reconciliarAsignacion(Asset $asset, int $empleadoId, ?string $observaciones, ?string $sicFolio, int $row, string $numeroEmpleado): void
+    {
+        $vigentes = AssetAssignment::query()->where('asset_id', $asset->id)->whereNull('fecha_devolucion')->orderByDesc('id')->get();
+        $actual = $vigentes->first();
+
+        if ($actual && (int) $actual->empleado_id === $empleadoId) {
+            $cambios = [];
+
+            if ($sicFolio !== null && $actual->sic_folio === null) {
+                $cambios['sic_folio'] = $sicFolio;
+            }
+
+            if ($observaciones !== null && $actual->observaciones !== $observaciones) {
+                $cambios['observaciones'] = $observaciones;
+            }
+
+            if ($cambios !== []) {
+                $actual->update($cambios);
+            }
+
+            return;
+        }
+
+        foreach ($vigentes as $vigente) {
+            $vigente->update(['fecha_devolucion' => now()->toDateString()]);
+        }
+
+        if ($vigentes->isNotEmpty()) {
+            $this->summary['asignaciones_reasignadas']++;
+            $this->report['reasignaciones'][] = [
+                'fila_excel' => $row,
+                'codigo' => $asset->codigo,
+                'numero_serie' => $asset->numero_serie,
+                'empleado_anterior' => (string) $actual->empleado?->numero_empleado,
+                'empleado_nuevo' => $numeroEmpleado,
+            ];
+        }
+
+        $this->crearAsignacion($asset, $empleadoId, $observaciones, $sicFolio);
+    }
+
+    /**
+     * Folio de SIC de la "Nota Adquisición" ("SIC 5517 | REMISION JI440"). Solo
+     * se guarda si coincide con una requisición de EBS ya importada (no hay SIC
+     * locales que crear); con varios folios en la fila gana el primero que
+     * exista. El resto queda únicamente en `nota_adquisicion_original`.
+     */
+    private function resolveSicFolio(?string $nota, int $row, string $numeroEmpleado): ?string
+    {
+        if ($nota === null || ! preg_match_all('/SIC\s*[#:\-]?\s*(\d{3,6})/i', $nota, $m)) {
+            return null;
+        }
+
+        $folios = array_values(array_unique($m[1]));
+
+        foreach ($folios as $folio) {
+            if (isset($this->ebsCodes[$folio])) {
+                $this->summary['sic_folios_ligados']++;
+
+                return $folio;
+            }
+        }
+
+        $this->summary['sic_folios_no_encontrados']++;
+        $this->report['sic_no_encontrados'][] = [
+            'fila_excel' => $row,
+            'numero_empleado' => $numeroEmpleado,
+            'folios' => implode(', ', $folios),
+        ];
+
+        return null;
+    }
+
+    private function registrarEmpleadoNoNumerico(int $row, string $valor, string $nombre, string $correo, string $serie, string $tipo, string $ubicacion): void
+    {
+        $this->summary['filas_empleado_no_numerico']++;
+        $this->report['empleado_no_numerico'][] = [
+            'fila_excel' => $row,
+            'valor' => $valor,
+            'clasificacion' => in_array(mb_strtolower($valor, 'UTF-8'), self::PLACEHOLDERS_ESTADO, true)
+                ? 'estado del equipo'
+                : 'revisar (¿persona sin número?)',
+            'nombre' => $nombre,
+            'correo' => $correo,
+            'numero_serie' => $serie,
+            'tipo' => $tipo,
+            'ubicacion' => $ubicacion,
+        ];
+    }
+
+    /**
+     * Altas de stock: equipos de las hojas "Stock" que no están en Activos ni
+     * en la base (por serie). Se crean en_stock, sin asignación.
+     */
+    private function importStockSheets(): void
+    {
+        if ($this->workbook === null) {
+            return;
+        }
+
+        foreach (self::STOCK_SHEETS as $sheetName => $layout) {
+            $sheet = $this->workbook->getSheetByName($sheetName);
+
+            if (! $sheet) {
+                continue;
+            }
+
+            $last = min($sheet->getHighestRow(), self::STOCK_ROW_CAP);
+
+            for ($row = $layout['first']; $row <= $last; $row++) {
+                try {
+                    $this->processStockRow($sheet, $sheetName, $layout['cols'], $row);
+                } catch (Throwable $e) {
+                    $this->summary['filas_con_error']++;
+                    $this->report['errores_fila'][] = [
+                        'fila_excel' => $sheetName.' fila '.$row,
+                        'numero_empleado' => '',
+                        'error' => $e->getMessage(),
+                    ];
+                }
+            }
+        }
+    }
+
+    private function processStockRow(Worksheet $sheet, string $sheetName, array $cols, int $row): void
+    {
+        $get = function (string $key) use ($sheet, $cols, $row): string {
+            if (! isset($cols[$key])) {
+                return '';
+            }
+
+            return trim((string) ($sheet->getCell($cols[$key].$row)->getValue() ?? ''));
+        };
+
+        $serieKey = $this->normSerie($get('serie'));
+
+        if ($serieKey === '' || isset($this->seriesActivos[$serieKey]) || isset($this->serieIndex[$serieKey]) || isset($this->seriesVistas[$serieKey])) {
+            return;
+        }
+
+        $tipoRaw = $get('tipo');
+
+        if ($tipoRaw === '') {
+            $this->report['sin_tipo_equipo'][] = [
+                'fila_excel' => $sheetName.' fila '.$row,
+                'numero_empleado' => '',
+                'numero_serie' => $get('serie'),
+            ];
+
+            return;
+        }
+
+        $this->seriesVistas[$serieKey] = true;
+
+        [$tipoEquipoId, $tipoNombre] = $this->resolveTipoEquipo($tipoRaw);
+        $marcaId = $this->resolveSimpleCatalog(Marca::class, $get('marca'), $this->marcaCache, 'marcas');
+        $modeloId = $this->resolveModelo($marcaId, $get('modelo'), $row, $sheetName);
+
+        $this->resolveSimpleCatalog(SistemaOperativo::class, $get('so'), $this->sistemaOperativoCache, 'sistemas_operativos');
+
+        $asset = Asset::create([
+            'codigo' => Asset::generateCodigo(new TipoEquipo(['nombre' => $tipoNombre])),
+            'tipo_equipo_id' => $tipoEquipoId,
+            'marca_id' => $marcaId,
+            'modelo_id' => $modeloId,
+            'numero_serie' => $this->nullableString($get('serie')),
+            'especificaciones' => [
+                'hostname' => $this->nullableString($get('host')),
+                'mac_wifi' => $this->nullableString($get('wifi')),
+                'mac_ethernet' => $this->nullableString($get('eth')),
+                'procesador' => $this->nullableString($get('proc')),
+                'generacion' => $this->nullableString($get('gen')),
+                'disco_duro' => $this->nullableString($get('disco')),
+                'ram' => $this->nullableString($get('ram')),
+                'sistema_operativo' => $this->nullableString($get('so')),
+                'observaciones_stock' => $this->nullableString($get('obs')),
+            ],
+            'origen_tipo' => 'migracion_historica',
+            'fecha_alta_stock' => $this->parseExcelDate($get('adq')),
+            'estatus_id' => $this->estatusIdByCodigo['en_stock'],
+            'nota_adquisicion_original' => $this->nullableString($get('nota')),
+        ]);
+
+        AssetCompliance::firstOrCreate(['asset_id' => $asset->id]);
+
+        $this->summary['stock_creados']++;
+        $this->report['stock_creado'][] = [
+            'hoja' => $sheetName,
+            'fila_excel' => $row,
+            'codigo' => $asset->codigo,
+            'numero_serie' => $asset->numero_serie,
+            'tipo' => $tipoNombre,
+            'nota' => $asset->nota_adquisicion_original,
+        ];
     }
 
     private function resolveJerarquia(): void
@@ -945,6 +1389,42 @@ class ImportarHistoricoCommand extends Command
             array_map(fn ($r) => [$r['fila_excel'], $r['numero_empleado'], $r['error']], $this->report['errores_fila'])
         );
 
+        $this->fillListSheet(
+            $spreadsheet->createSheet()->setTitle('Empleado sin numero real'),
+            ['Fila Excel', 'Valor en columna A', 'Clasificación', 'Nombre', 'Correo', 'Número de serie', 'Tipo', 'Ubicación'],
+            array_map(fn ($r) => [$r['fila_excel'], $r['valor'], $r['clasificacion'], $r['nombre'], $r['correo'], $r['numero_serie'], $r['tipo'], $r['ubicacion']], $this->report['empleado_no_numerico'])
+        );
+
+        $this->fillListSheet(
+            $spreadsheet->createSheet()->setTitle('Series ya en portal (omitidas)'),
+            ['Fila Excel', 'Número de serie', 'Número de empleado', 'Motivo'],
+            array_map(fn ($r) => [$r['fila_excel'], $r['numero_serie'], $r['numero_empleado'], $r['motivo']], $this->report['omitidos_portal'])
+        );
+
+        $this->fillListSheet(
+            $spreadsheet->createSheet()->setTitle('Series repetidas en archivo'),
+            ['Fila Excel', 'Número de empleado', 'Número de serie'],
+            array_map(fn ($r) => [$r['fila_excel'], $r['numero_empleado'], $r['numero_serie']], $this->report['series_repetidas'])
+        );
+
+        $this->fillListSheet(
+            $spreadsheet->createSheet()->setTitle('Reasignaciones'),
+            ['Fila Excel', 'Código', 'Número de serie', 'Empleado anterior', 'Empleado nuevo'],
+            array_map(fn ($r) => [$r['fila_excel'], $r['codigo'], $r['numero_serie'], $r['empleado_anterior'], $r['empleado_nuevo']], $this->report['reasignaciones'])
+        );
+
+        $this->fillListSheet(
+            $spreadsheet->createSheet()->setTitle('Folios SIC sin EBS'),
+            ['Fila Excel', 'Número de empleado', 'Folios en la nota'],
+            array_map(fn ($r) => [$r['fila_excel'], $r['numero_empleado'], $r['folios']], $this->report['sic_no_encontrados'])
+        );
+
+        $this->fillListSheet(
+            $spreadsheet->createSheet()->setTitle('Stock creado'),
+            ['Hoja', 'Fila', 'Código', 'Número de serie', 'Tipo', 'Nota adquisición'],
+            array_map(fn ($r) => [$r['hoja'], $r['fila_excel'], $r['codigo'], $r['numero_serie'], $r['tipo'], $r['nota']], $this->report['stock_creado'])
+        );
+
         (new XlsxWriter($spreadsheet))->save($path);
     }
 
@@ -959,8 +1439,17 @@ class ImportarHistoricoCommand extends Command
             ['Empleados creados', $this->summary['empleados_creados']],
             ['Empleados actualizados', $this->summary['empleados_actualizados']],
             ['Activos (Asset) creados', $this->summary['assets_creados']],
+            ['Activos existentes actualizados (por serie)', $this->summary['assets_actualizados']],
+            ['Series ya en el portal u otro origen (omitidas)', $this->summary['assets_omitidos_portal']],
+            ['Series repetidas dentro del archivo (omitidas)', $this->summary['series_repetidas_archivo']],
+            ['Filas sin número de serie', $this->summary['filas_sin_serie']],
+            ['Altas de stock (hojas Stock, fuera de Activos)', $this->summary['stock_creados']],
             ['Registros de compliance creados', $this->summary['asset_compliances_creados']],
             ['Asignaciones (AssetAssignment) creadas', $this->summary['asset_assignments_creados']],
+            ['Asignaciones cerradas por cambio de empleado', $this->summary['asignaciones_reasignadas']],
+            ['Filas con "empleado" no numérico (ver hoja)', $this->summary['filas_empleado_no_numerico']],
+            ['Folios SIC ligados (existen en EBS)', $this->summary['sic_folios_ligados']],
+            ['Folios SIC no encontrados en EBS (solo en la nota)', $this->summary['sic_folios_no_encontrados']],
             ['Costos no numéricos (nota costo_adquisicion = null)', $this->summary['costos_no_numericos']],
             ['Estatus no mapeados (fallback a en_stock)', $this->summary['estatus_no_mapeados']],
             ['Modelos omitidos por falta de Marca', $this->summary['modelos_omitidos_por_marca']],
@@ -1041,8 +1530,17 @@ class ImportarHistoricoCommand extends Command
             ['Empleados creados', $this->summary['empleados_creados']],
             ['Empleados actualizados', $this->summary['empleados_actualizados']],
             ['Activos creados', $this->summary['assets_creados']],
+            ['Activos existentes actualizados', $this->summary['assets_actualizados']],
+            ['Series ya en portal/otro origen (omitidas)', $this->summary['assets_omitidos_portal']],
+            ['Series repetidas en archivo (omitidas)', $this->summary['series_repetidas_archivo']],
+            ['Filas sin número de serie', $this->summary['filas_sin_serie']],
+            ['Altas de stock', $this->summary['stock_creados']],
             ['Registros de compliance creados', $this->summary['asset_compliances_creados']],
             ['Asignaciones creadas', $this->summary['asset_assignments_creados']],
+            ['Asignaciones cerradas por cambio de empleado', $this->summary['asignaciones_reasignadas']],
+            ['Filas con "empleado" no numérico', $this->summary['filas_empleado_no_numerico']],
+            ['Folios SIC ligados', $this->summary['sic_folios_ligados']],
+            ['Folios SIC no encontrados en EBS', $this->summary['sic_folios_no_encontrados']],
             ['Costos no numéricos (nulos)', $this->summary['costos_no_numericos']],
             ['Estatus no mapeados (fallback en_stock)', $this->summary['estatus_no_mapeados']],
             ['Modelos omitidos por falta de marca', $this->summary['modelos_omitidos_por_marca']],
