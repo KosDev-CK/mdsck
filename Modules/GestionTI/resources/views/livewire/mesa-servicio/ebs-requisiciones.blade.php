@@ -22,11 +22,20 @@
     @endphp
 
     <div x-data="{ filtrosOpen: false }">
-        <div class="mb-4">
+        <div class="mb-4 flex flex-wrap items-center gap-2">
             <x-ui.button type="button" variant="secondary" @click="filtrosOpen = true">
                 <x-heroicon-o-funnel class="h-4 w-4" />
                 Filtros
             </x-ui.button>
+
+            {{-- Buscador general a la vista (mismo filtro `codigoFilter` que antes vivía dentro del panel): código, descripción, solicitante, autorizador y notas. --}}
+            <input
+                wire:model.live.debounce.300ms="codigoFilter"
+                type="search"
+                placeholder="Buscar SIC por código, descripción, solicitante, notas..."
+                aria-label="Buscar SIC"
+                class="w-full sm:w-96 rounded-md border-gray-300 shadow-sm sm:text-sm dark:bg-gray-800 dark:border-gray-700 dark:text-gray-100"
+            >
         </div>
 
         <div x-show="filtrosOpen" x-cloak x-transition.opacity @click="filtrosOpen = false" class="fixed inset-0 z-40 bg-gray-900/50"></div>
@@ -44,12 +53,6 @@
             </div>
 
             <div class="flex-1 space-y-4">
-                <input
-                    wire:model.live.debounce.300ms="codigoFilter"
-                    type="search"
-                    placeholder="Buscar por código, descripción, solicitante, notas..."
-                    class="w-full rounded-md border-gray-300 shadow-sm sm:text-sm dark:bg-gray-800 dark:border-gray-700 dark:text-gray-100"
-                >
                 <x-ui.select name="estatusFilter" wire:model.live="estatusFilter">
                     <option value="">Todos los estatus</option>
                     @foreach ($estatusOptions as $estatus)

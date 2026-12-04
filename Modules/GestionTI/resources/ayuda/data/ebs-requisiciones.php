@@ -72,7 +72,7 @@ return [
         [
             'titulo' => 'Filtros y columnas',
             'campos' => [
-                ['nombre' => 'Botón "Filtros"', 'explicacion' => 'Abre un panel lateral con todos los filtros: búsqueda general, estatus, vinculación, asignación, "Solo SICs autorizadas y seleccionables" y los rangos de fechas. Se cierra con "Ocultar filtros".'],
+                ['nombre' => 'Botón "Filtros"', 'explicacion' => 'Abre un panel lateral con los filtros: estatus, vinculación, asignación, entrega, "Solo SICs autorizadas y seleccionables" y los rangos de fechas. Se cierra con "Ocultar filtros". El buscador de SICs no está dentro del panel: está a la vista, junto a este botón.'],
                 ['nombre' => 'Código', 'explicacion' => 'El folio de la requisición tal como existe en Oracle EBS (por ejemplo "6489").'],
                 ['nombre' => 'Descripción', 'explicacion' => 'Descripción de la requisición tal como se capturó en EBS.'],
                 ['nombre' => 'Estatus', 'explicacion' => 'El estatus real que reporta EBS (por ejemplo IN PROCESS, APPROVED, REJECTED, INCOMPLETE). No es editable; cambia cuando la sincronización trae un valor nuevo.'],
@@ -80,7 +80,7 @@ return [
                 ['nombre' => 'Vinculada', 'explicacion' => 'A qué Solicitud de SIC (y ticket) está asociada, o "No vinculada". Solo refleja la liga con la SIC local; para saber si ya se usó en una solicitud de compra revisa "Id solicitud prov.".'],
                 ['nombre' => 'Id solicitud prov.', 'explicacion' => 'El folio de la Solicitud a Proveedores que ya recogió la requisición (por su SIC local o directamente), como botón que abre su detalle. Si la requisición trae varias líneas y solo algunas se tomaron, muestra la primera solicitud; "—" si ninguna la ha tomado.'],
                 ['nombre' => 'Checkbox / Seleccionar todas / Crear Solicitud a Proveedor', 'explicacion' => 'Ver la pestaña "Elegibles para compra".'],
-                ['nombre' => 'Filtro de búsqueda general', 'explicacion' => 'Busca por coincidencia parcial en folio, descripción, quién creó, quién autorizó y el contenido de sus notas.'],
+                ['nombre' => 'Buscador de SICs (junto al botón "Filtros")', 'explicacion' => 'Busca por coincidencia parcial en folio, descripción, quién creó, quién autorizó y el contenido de sus notas.'],
                 ['nombre' => 'Filtro de estatus', 'explicacion' => 'Muestra solo los estatus que existen hoy en la réplica local.'],
                 ['nombre' => 'Filtro de vinculación', 'explicacion' => 'Solo las ya vinculadas a una SIC local o solo las que no (no mira si ya se usaron en una solicitud de compra).'],
                 ['nombre' => 'Filtro "Asignación a Solicitud de compra"', 'explicacion' => 'Solo las requisiciones ya recogidas por alguna Solicitud a Proveedores, o solo las que no.'],
