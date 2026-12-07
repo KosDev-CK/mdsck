@@ -8,13 +8,16 @@ use Illuminate\Support\Facades\Artisan;
 use Modules\GestionTI\Models\Asset;
 use Modules\GestionTI\Models\AssetAssignment;
 use Modules\GestionTI\Models\AssetCompliance;
+use Modules\GestionTI\Models\EbsRequisition;
 use Modules\GestionTI\Models\Empleado;
+use Modules\GestionTI\Models\EstatusActivo;
 use Modules\GestionTI\Models\Modelo;
 use Modules\GestionTI\Models\Puesto;
 use Modules\GestionTI\Models\TipoEquipo;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx as XlsxWriter;
+use App\Models\User;
 use Tests\TestCase;
 
 /**
@@ -33,6 +36,8 @@ class ImportarHistoricoCommandTest extends TestCase
 
     private array $reportPaths = [];
 
+    private array $extraFiles = [];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -46,7 +51,7 @@ class ImportarHistoricoCommandTest extends TestCase
             unlink($this->fixturePath);
         }
 
-        foreach ($this->reportPaths as $path) {
+        foreach (array_merge($this->reportPaths, $this->extraFiles) as $path) {
             if (is_file($path)) {
                 unlink($path);
             }
@@ -131,7 +136,7 @@ class ImportarHistoricoCommandTest extends TestCase
         $this->assertTrue($found, 'Se esperaba una fila ambigua para el empleado 1003 (jefe "Pedro Ruiz").');
 
         $estatus = $spreadsheet->getSheetByName('Estatus no mapeados');
-        $this->assertGreaterThanOrEqual(2, $estatus->getHighestRow()); // encabezado + al menos 1 fila (Prestamo)
+        $this->assertGreaterThanOrEqual(2, $estatus->getHighestRow()); // encabezado + al menos 1 fila (SN009, "Pendiente por analisis")
 
         $modelos = $spreadsheet->getSheetByName('Modelos omitidos');
         $this->assertGreaterThanOrEqual(2, $modelos->getHighestRow());
@@ -205,8 +210,9 @@ class ImportarHistoricoCommandTest extends TestCase
         $fechaInvalida = Asset::where('numero_serie', 'SN007')->firstOrFail();
         $this->assertNull($fechaInvalida->fecha_alta_stock);
 
-        // Estatus "Prestamo" no está en la homologación -> fallback a en_stock.
-        $this->assertSame('en_stock', $fechaInvalida->estatus->codigo);
+        // Estatus "Prestamo" tiene su propio estatus en el catálogo (se crea al importar).
+        $this->assertSame('prestamo', $fechaInvalida->estatus->codigo);
+        $this->assertSame('Préstamo', $fechaInvalida->estatus->nombre);
 
         // Modelo sin Marca (Elena Castro, "Latitude X1") se omite, no se crea.
         $this->assertFalse(Modelo::where('nombre', 'Latitude X1')->exists());
@@ -221,32 +227,294 @@ class ImportarHistoricoCommandTest extends TestCase
         $this->assertFileExists($reportPath);
     }
 
-    public function test_running_twice_does_not_crash_and_keeps_codigo_sequence_unique(): void
+    public function test_second_run_reconciles_by_serie_instead_of_duplicating(): void
     {
         $this->artisan('module:seed', ['module' => 'GestionTI']);
 
-        $firstReport = $this->reportPath('run-1');
-        $secondReport = $this->reportPath('run-2');
+        foreach (['run-1', 'run-2'] as $suffix) {
+            $exit = Artisan::call('gestionti:importar-historico', [
+                '--path' => $this->fixturePath,
+                '--report' => $this->reportPath($suffix),
+            ]);
+            $this->assertSame(Command::SUCCESS, $exit);
+        }
 
-        $first = Artisan::call('gestionti:importar-historico', [
-            '--path' => $this->fixturePath,
-            '--report' => $firstReport,
+        // Re-importar el mismo archivo ya no duplica: se reconcilia por serie.
+        $this->assertSame(10, Asset::count());
+        $this->assertSame(10, Asset::distinct('codigo')->count('codigo'));
+        $this->assertSame(10, AssetCompliance::count());
+        $this->assertSame(9, AssetAssignment::count());
+        $this->assertSame(9, Empleado::count());
+    }
+
+    public function test_changed_employee_closes_previous_assignment_and_opens_a_new_one(): void
+    {
+        $this->artisan('module:seed', ['module' => 'GestionTI']);
+
+        Artisan::call('gestionti:importar-historico', ['--path' => $this->fixturePath, '--report' => $this->reportPath('a')]);
+
+        // SN001 ahora es de Maria Lopez (1002) en vez de Juan Perez (1001).
+        $moved = $this->buildFixtureWorkbook([4 => ['A' => 1002, 'B' => 'Maria Lopez']]);
+        $this->extraFiles[] = $moved;
+
+        Artisan::call('gestionti:importar-historico', ['--path' => $moved, '--report' => $this->reportPath('b')]);
+
+        $asset = Asset::where('numero_serie', 'SN001')->firstOrFail();
+        $this->assertSame(2, AssetAssignment::where('asset_id', $asset->id)->count());
+        $this->assertSame(1, AssetAssignment::where('asset_id', $asset->id)->whereNull('fecha_devolucion')->count());
+
+        $vigente = AssetAssignment::where('asset_id', $asset->id)->whereNull('fecha_devolucion')->firstOrFail();
+        $this->assertSame('1002', $vigente->empleado->numero_empleado);
+        $this->assertSame(10, Asset::count());
+    }
+
+    public function test_asset_that_entered_through_the_portal_is_not_touched_or_duplicated(): void
+    {
+        $this->artisan('module:seed', ['module' => 'GestionTI']);
+
+        $portal = Asset::create([
+            'codigo' => 'KOS-LAPTOP-009001',
+            'tipo_equipo_id' => TipoEquipo::create(['nombre' => 'Laptop', 'en_alcance' => true])->id,
+            'numero_serie' => ' sn001 ',
+            'origen_tipo' => 'compra',
+            'estatus_id' => EstatusActivo::where('codigo', 'en_stock')->value('id'),
         ]);
-        $this->assertSame(Command::SUCCESS, $first);
 
-        $second = Artisan::call('gestionti:importar-historico', [
-            '--path' => $this->fixturePath,
-            '--report' => $secondReport,
+        Artisan::call('gestionti:importar-historico', ['--path' => $this->fixturePath, '--report' => $this->reportPath('portal')]);
+
+        // 9 activos del Excel + el de Recepción; SN001 no se duplica ni se pisa.
+        $this->assertSame(10, Asset::count());
+        $this->assertSame(1, Asset::whereRaw("UPPER(REPLACE(numero_serie, ' ', '')) = 'SN001'")->count());
+        $this->assertNull($portal->fresh()->marca_id);
+        $this->assertSame('compra', $portal->fresh()->origen_tipo);
+        $this->assertSame(0, AssetAssignment::where('asset_id', $portal->id)->count());
+    }
+
+    public function test_historic_asset_with_portal_assignment_is_not_overwritten(): void
+    {
+        $this->artisan('module:seed', ['module' => 'GestionTI']);
+
+        Artisan::call('gestionti:importar-historico', ['--path' => $this->fixturePath, '--report' => $this->reportPath('h1')]);
+
+        $asset = Asset::where('numero_serie', 'SN005')->firstOrFail();
+        $asignacion = AssetAssignment::where('asset_id', $asset->id)->firstOrFail();
+        $asignacion->update(['registrado_por_user_id' => User::factory()->create()->id]);
+
+        $moved = $this->buildFixtureWorkbook([8 => ['A' => 1002, 'B' => 'Maria Lopez']]);
+        $this->extraFiles[] = $moved;
+
+        Artisan::call('gestionti:importar-historico', ['--path' => $moved, '--report' => $this->reportPath('h2')]);
+
+        $this->assertSame(1, AssetAssignment::where('asset_id', $asset->id)->count());
+        $this->assertSame('1003', $asignacion->fresh()->empleado->numero_empleado);
+    }
+
+    public function test_sic_folio_is_saved_only_when_it_exists_as_ebs_requisition(): void
+    {
+        $this->artisan('module:seed', ['module' => 'GestionTI']);
+
+        EbsRequisition::create(['requisition_header_id' => 9100001, 'code' => '5517', 'status' => 'APPROVED']);
+
+        $file = $this->buildFixtureWorkbook([
+            4 => ['AF' => 'SIC 4000 | SIC 5517 | REMISION JI440'],
+            5 => ['AF' => 'SIC 9999'],
         ]);
-        $this->assertSame(Command::SUCCESS, $second);
+        $this->extraFiles[] = $file;
 
-        // Limitación documentada: una 2a corrida real duplica Assets/Empleados
-        // (no hay clave natural en el Excel para deduplicar) pero no debe
-        // reventar por códigos duplicados — la secuencia por tipo continúa
-        // desde el máximo ya existente.
-        $this->assertSame(20, Asset::count());
-        $this->assertSame(20, Asset::distinct('codigo')->count('codigo'));
-        $this->assertDatabaseHas('assets', ['codigo' => 'KOS-LAPTOP-000006']);
+        Artisan::call('gestionti:importar-historico', ['--path' => $file, '--report' => $this->reportPath('sic')]);
+
+        $conFolio = AssetAssignment::whereHas('asset', fn ($q) => $q->where('numero_serie', 'SN001'))->firstOrFail();
+        $this->assertSame('5517', $conFolio->sic_folio);
+        $this->assertNull($conFolio->ebs_requisition_id);
+        $this->assertSame(AssetAssignment::COBERTURA_POR_LIGAR, $conFolio->estadoCobertura());
+
+        $sinEbs = AssetAssignment::whereHas('asset', fn ($q) => $q->where('numero_serie', 'SN002'))->firstOrFail();
+        $this->assertNull($sinEbs->sic_folio);
+        $this->assertSame(AssetAssignment::COBERTURA_SIN_DATO, $sinEbs->estadoCobertura());
+
+        // La nota original se conserva siempre.
+        $this->assertSame('SIC 9999', Asset::where('numero_serie', 'SN002')->value('nota_adquisicion_original'));
+    }
+
+    public function test_stock_sheet_creates_only_equipment_missing_from_activos_and_database(): void
+    {
+        $this->artisan('module:seed', ['module' => 'GestionTI']);
+
+        $file = $this->buildFixtureWorkbook([], [], [
+            ['tipo' => 'Laptop', 'marca' => 'Lenovo', 'modelo' => 'ThinkBook 14', 'serie' => 'sn001', 'nota' => 'ya esta en Activos'],
+            ['tipo' => 'Desktop', 'marca' => 'Lenovo', 'modelo' => 'ThinkCentre', 'serie' => 'STK-001', 'nota' => 'REMISION JI615'],
+            ['tipo' => 'Laptop', 'marca' => 'Lenovo', 'modelo' => 'ThinkBook 14', 'serie' => 'STK-002', 'nota' => 'REMISION JI460'],
+        ]);
+        $this->extraFiles[] = $file;
+
+        Artisan::call('gestionti:importar-historico', ['--path' => $file, '--report' => $this->reportPath('stock')]);
+
+        $this->assertSame(12, Asset::count()); // 10 de Activos + 2 de stock
+        $desktop = Asset::where('numero_serie', 'STK-001')->firstOrFail();
+        $this->assertSame('en_stock', $desktop->estatus->codigo);
+        $this->assertSame('PC de Escritorio', $desktop->tipoEquipo->nombre, 'La grafía "Desktop" de las hojas Stock debe homologarse.');
+        $this->assertSame('REMISION JI615', $desktop->nota_adquisicion_original);
+        $this->assertSame(0, AssetAssignment::where('asset_id', $desktop->id)->count());
+        $this->assertSame(1, Asset::whereRaw("UPPER(numero_serie) = 'SN001'")->count());
+
+        // Segunda corrida: el stock tampoco se duplica.
+        Artisan::call('gestionti:importar-historico', ['--path' => $file, '--report' => $this->reportPath('stock2')]);
+        $this->assertSame(12, Asset::count());
+    }
+
+    public function test_empty_or_unknown_status_becomes_sin_estatus_and_dry_run_creates_no_status(): void
+    {
+        $this->artisan('module:seed', ['module' => 'GestionTI']);
+
+        $file = $this->buildFixtureWorkbook([], [
+            15 => ['A' => 7001, 'B' => 'Uno Vacio', 'P' => 'Portátil', 'Q' => 'Dell', 'R' => 'Latitude 5420', 'S' => 'SN-ST1', 'AP' => ''],
+            16 => ['A' => 7002, 'B' => 'Dos Pend', 'P' => 'Portátil', 'Q' => 'Dell', 'R' => 'Latitude 5420', 'S' => 'SN-ST2', 'AP' => 'Pendiente por analisis'],
+            17 => ['A' => 7003, 'B' => 'Tres NoLoc', 'P' => 'Portátil', 'Q' => 'Dell', 'R' => 'Latitude 5420', 'S' => 'SN-ST3', 'AP' => 'NO localizado'],
+            18 => ['A' => 7004, 'B' => 'Cuatro Pres', 'P' => 'Portátil', 'Q' => 'Dell', 'R' => 'Latitude 5420', 'S' => 'SN-ST4', 'AP' => 'prestamo'],
+        ]);
+        $this->extraFiles[] = $file;
+
+        // Dry-run: no debe dejar ni activos ni estatus nuevos en el catálogo.
+        Artisan::call('gestionti:importar-historico', ['--path' => $file, '--dry-run' => true, '--report' => $this->reportPath('st-dry')]);
+        $this->assertSame(0, Asset::count());
+        $this->assertFalse(EstatusActivo::whereIn('codigo', ['prestamo', 'sin_estatus'])->exists());
+
+        Artisan::call('gestionti:importar-historico', ['--path' => $file, '--report' => $this->reportPath('st-real')]);
+
+        foreach (['SN-ST1', 'SN-ST2', 'SN-ST3'] as $serie) {
+            $this->assertSame('sin_estatus', Asset::where('numero_serie', $serie)->firstOrFail()->estatus->codigo);
+        }
+        $this->assertSame('prestamo', Asset::where('numero_serie', 'SN-ST4')->firstOrFail()->estatus->codigo);
+        $this->assertSame(1, EstatusActivo::where('codigo', 'sin_estatus')->count());
+        $this->assertSame('Sin estatus', EstatusActivo::where('codigo', 'sin_estatus')->value('nombre'));
+    }
+
+    public function test_stock_equipment_already_in_pendientes_sheet_is_not_created(): void
+    {
+        $this->artisan('module:seed', ['module' => 'GestionTI']);
+
+        $file = $this->buildFixtureWorkbook([], [], [
+            ['tipo' => 'Laptop', 'marca' => 'Lenovo', 'modelo' => 'ThinkBook 14', 'serie' => 'STK-PEND', 'nota' => 'REMISION JI1'],
+            ['tipo' => 'Laptop', 'marca' => 'Lenovo', 'modelo' => 'ThinkBook 14', 'serie' => 'STK-LIBRE', 'nota' => 'REMISION JI2'],
+        ], ['stk-pend ']);
+        $this->extraFiles[] = $file;
+
+        Artisan::call('gestionti:importar-historico', ['--path' => $file, '--report' => $this->reportPath('stock-pend')]);
+
+        $this->assertFalse(Asset::where('numero_serie', 'STK-PEND')->exists());
+        $this->assertTrue(Asset::where('numero_serie', 'STK-LIBRE')->exists());
+        $this->assertSame(11, Asset::count()); // 10 de Activos + 1 de stock
+    }
+
+    public function test_monitors_in_otros_activos_are_imported_and_the_rest_of_that_sheet_is_not(): void
+    {
+        $this->artisan('module:seed', ['module' => 'GestionTI']);
+
+        $file = $this->buildFixtureWorkbook([], [], [], [], [
+            ['A' => 8001, 'B' => 'Ana Lara', 'P' => 'MONITOR', 'Q' => 'LG', 'R' => '24ML600', 'S' => 'SN-MON-1'],
+            ['A' => 8002, 'B' => 'Beto Ríos', 'P' => 'Pantalla', 'Q' => 'Samsung', 'R' => 'S24', 'S' => 'SN-MON-2'],
+            ['A' => 8003, 'B' => 'Cata Pino', 'P' => 'PDA', 'Q' => 'Zebra', 'R' => 'TC21', 'S' => 'SN-PDA-1'],
+            ['A' => 8004, 'B' => 'Dani Vela', 'P' => 'Báscula', 'Q' => 'Dibal', 'R' => 'BB-100', 'S' => 'SN-BAS-1'],
+        ]);
+        $this->extraFiles[] = $file;
+
+        $report = $this->reportPath('otros');
+        Artisan::call('gestionti:importar-historico', ['--path' => $file, '--report' => $report]);
+
+        foreach (['SN-MON-1', 'SN-MON-2'] as $serie) {
+            $asset = Asset::where('numero_serie', $serie)->firstOrFail();
+            $this->assertSame('Monitor', $asset->tipoEquipo->nombre);
+            $this->assertTrue((bool) $asset->tipoEquipo->en_alcance);
+            $this->assertSame(1, AssetAssignment::where('asset_id', $asset->id)->count());
+        }
+
+        $this->assertFalse(Asset::whereIn('numero_serie', ['SN-PDA-1', 'SN-BAS-1'])->exists());
+        $this->assertSame(12, Asset::count()); // 10 de Activos + 2 monitores
+
+        // Segunda corrida: reconcilia, no duplica.
+        Artisan::call('gestionti:importar-historico', ['--path' => $file, '--report' => $this->reportPath('otros2')]);
+        $this->assertSame(12, Asset::count());
+    }
+
+    public function test_homologation_wins_over_tipos_left_by_an_earlier_import(): void
+    {
+        $this->artisan('module:seed', ['module' => 'GestionTI']);
+
+        // Catálogo como el de una base que ya importó el Excel viejo.
+        TipoEquipo::create(['nombre' => 'MONITOR', 'en_alcance' => false]);
+        $variante = TipoEquipo::create(['nombre' => 'Prtátil', 'en_alcance' => false]);
+
+        $file = $this->buildFixtureWorkbook([], [
+            15 => ['A' => 9101, 'B' => 'Rosa Gil', 'P' => 'Prtátil', 'Q' => 'Dell', 'R' => 'Latitude 5420', 'S' => 'SN-OLD1', 'AP' => 'Asignado'],
+            16 => ['A' => 9102, 'B' => 'Eva Soto', 'P' => 'MONITOR', 'Q' => 'LG', 'R' => '24ML600', 'S' => 'SN-OLD2', 'AP' => 'Asignado'],
+        ]);
+        $this->extraFiles[] = $file;
+
+        Artisan::call('gestionti:importar-historico', ['--path' => $file, '--report' => $this->reportPath('old-tipos')]);
+
+        $laptop = Asset::where('numero_serie', 'SN-OLD1')->firstOrFail()->tipoEquipo;
+        $this->assertSame('Laptop', $laptop->nombre);
+        $this->assertNotSame($variante->id, $laptop->id, 'La grafía vieja no debe ganarle a la homologación.');
+
+        $monitor = Asset::where('numero_serie', 'SN-OLD2')->firstOrFail()->tipoEquipo;
+        // (En MySQL la comparación no distingue mayúsculas y reutiliza/renombra el "MONITOR"
+        // viejo; SQLite de las pruebas sí las distingue y crea uno nuevo: ambos quedan correctos.)
+        $this->assertSame('Monitor', $monitor->fresh()->nombre);
+        $this->assertTrue((bool) $monitor->fresh()->en_alcance);
+        $this->assertNotSame($variante->id, $monitor->id);
+    }
+
+    public function test_tipo_variants_are_homologated_and_nbsp_is_stripped(): void
+    {
+        $this->artisan('module:seed', ['module' => 'GestionTI']);
+
+        $nbsp = "\u{00A0}";
+        $file = $this->buildFixtureWorkbook([], [
+            15 => ['A' => '9001'.$nbsp, 'B' => 'Rosa Gil', 'P' => 'Prtátil', 'Q' => 'Dell', 'R' => 'Latitude 5420', 'S' => 'SN-V1', 'AP' => 'Asignado'],
+            16 => ['A' => 9002, 'B' => 'Luis Mora', 'P' => 'sobremesa', 'Q' => 'HP', 'R' => 'ProDesk 400', 'S' => 'SN-V2'.$nbsp, 'AP' => 'Asignado'],
+            17 => ['A' => 9003, 'B' => 'Eva Soto', 'P' => 'MONITOR', 'Q' => 'LG', 'R' => '24ML600', 'S' => 'SN-V3', 'AP' => 'Asignado'],
+        ]);
+        $this->extraFiles[] = $file;
+
+        $report = $this->reportPath('variantes');
+        Artisan::call('gestionti:importar-historico', ['--path' => $file, '--report' => $report]);
+
+        $this->assertSame('Laptop', Asset::where('numero_serie', 'SN-V1')->firstOrFail()->tipoEquipo->nombre);
+        $this->assertSame('PC de Escritorio', Asset::where('numero_serie', 'SN-V2')->firstOrFail()->tipoEquipo->nombre);
+        $monitor = Asset::where('numero_serie', 'SN-V3')->firstOrFail()->tipoEquipo;
+        $this->assertSame('Monitor', $monitor->nombre);
+        $this->assertTrue((bool) $monitor->en_alcance);
+        $this->assertFalse(TipoEquipo::whereIn('nombre', ['Prtátil', 'sobremesa', 'MONITOR'])->exists());
+
+        // El NBSP de la columna A no deja un "empleado" con número raro ni lo marca como no numérico.
+        $this->assertTrue(Empleado::where('numero_empleado', '9001')->exists());
+        $this->assertSame(0, Empleado::where('numero_empleado', '9001'.$nbsp)->count());
+        $this->assertSame(1, Asset::where('numero_serie', 'SN-V2')->count());
+    }
+
+    public function test_non_numeric_employee_values_are_reported_for_cleanup(): void
+    {
+        $this->artisan('module:seed', ['module' => 'GestionTI']);
+
+        $file = $this->buildFixtureWorkbook([], [
+            15 => ['A' => 'Pendiente', 'B' => 'Equipo en revision', 'P' => 'Portátil', 'Q' => 'Dell', 'R' => 'Latitude 5420', 'S' => 'SN-PEND', 'AP' => 'Asignado'],
+            16 => ['A' => 'Becario', 'B' => 'Ana Becaria', 'C' => 'ana@empresauno.mx', 'P' => 'Portátil', 'Q' => 'Dell', 'R' => 'Latitude 5420', 'S' => 'SN-BEC', 'AP' => 'Asignado'],
+        ]);
+        $this->extraFiles[] = $file;
+
+        $report = $this->reportPath('no-numerico');
+        Artisan::call('gestionti:importar-historico', ['--path' => $file, '--report' => $report]);
+
+        $sheet = IOFactory::load($report)->getSheetByName('Empleado sin numero real');
+        $this->assertNotFalse($sheet);
+
+        $porValor = [];
+        for ($row = 2; $row <= $sheet->getHighestRow(); $row++) {
+            $porValor[(string) $sheet->getCell('B'.$row)->getValue()] = (string) $sheet->getCell('C'.$row)->getValue();
+        }
+
+        $this->assertSame('estado del equipo', $porValor['Pendiente']);
+        $this->assertStringStartsWith('revisar', $porValor['Becario']);
     }
 
     public function test_dry_run_against_real_historical_file_if_present(): void
@@ -254,7 +522,7 @@ class ImportarHistoricoCommandTest extends TestCase
         $realPath = storage_path('app/imports/Inventario_20210622.xlsx');
 
         if (! is_file($realPath)) {
-            $this->markTestSkipped('storage/app/imports/Inventario_20210622.xlsx no está presente en este entorno (gitignored) — se omite el smoke test contra el archivo real.');
+            $this->markTestSkipped('storage/app/imports/Inventario.xlsx no está presente en este entorno (gitignored) — se omite el smoke test contra el archivo real.');
         }
 
         $this->artisan('module:seed', ['module' => 'GestionTI']);
@@ -281,7 +549,7 @@ class ImportarHistoricoCommandTest extends TestCase
      * Excel histórico real (hoja "Activos", encabezados en la fila 3, datos
      * desde la fila 4), cubriendo los escenarios descritos en la tarea.
      */
-    private function buildFixtureWorkbook(): string
+    private function buildFixtureWorkbook(array $overrides = [], array $extraRows = [], array $stockRows = [], array $pendientesSeries = [], array $otrosRows = []): string
     {
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
@@ -373,7 +641,7 @@ class ImportarHistoricoCommandTest extends TestCase
             12 => [
                 'A' => '', 'B' => 'Equipo en stock',
                 'P' => 'Portátil', 'Q' => 'Dell', 'R' => 'Latitude 5420', 'S' => 'SN009', 'AC' => 'W10',
-                'AP' => 'Asignado',
+                'AP' => 'Pendiente por analisis',
             ],
             // Sin Tipo de Equipo (FK requerida, no se puede crear el Asset).
             13 => [
@@ -386,6 +654,54 @@ class ImportarHistoricoCommandTest extends TestCase
                 'P' => 'Portátil', 'Q' => '', 'R' => 'Latitude X1', 'S' => 'SN010', 'AC' => 'W10',
             ] + $common,
         ];
+
+        foreach ($overrides as $rowNumber => $columns) {
+            $rows[$rowNumber] = $columns + $rows[$rowNumber];
+        }
+
+        $rows += $extraRows;
+
+        if ($otrosRows !== []) {
+            // "Otros Activos": mismo layout que Activos; solo se importan los monitores.
+            $otros = $spreadsheet->createSheet();
+            $otros->setTitle('Otros Activos');
+
+            foreach ($headers as $col => $label) {
+                $otros->setCellValue($col.'3', $label);
+            }
+
+            foreach (array_values($otrosRows) as $i => $otroRow) {
+                foreach ($otroRow + $common as $col => $value) {
+                    $otros->setCellValue($col.(4 + $i), $value);
+                }
+            }
+        }
+
+        if ($pendientesSeries !== []) {
+            // Hoja que el comando no importa; solo lee sus series.
+            $pendientes = $spreadsheet->createSheet();
+            $pendientes->setTitle('Pendientes');
+            $pendientes->setCellValue('S3', 'Serie');
+
+            foreach (array_values($pendientesSeries) as $i => $serie) {
+                $pendientes->setCellValue('S'.(4 + $i), $serie);
+            }
+        }
+
+        if ($stockRows !== []) {
+            $stock = $spreadsheet->createSheet();
+            $stock->setTitle('Stock JAD');
+
+            foreach (['Tipo', 'Marca', 'Modelo', 'Serie', 'WIFI', 'Ethernet', 'Procesador', 'Generacion', 'Disco Duro', 'RAM', 'S.O.', 'Adquisición', 'Año', 'Nota Adquisicion', 'Observaciones'] as $i => $label) {
+                $stock->setCellValue(chr(65 + $i).'2', $label);
+            }
+
+            foreach (array_values($stockRows) as $i => $stockRow) {
+                foreach (['A' => 'tipo', 'B' => 'marca', 'C' => 'modelo', 'D' => 'serie', 'N' => 'nota'] as $col => $key) {
+                    $stock->setCellValue($col.(3 + $i), $stockRow[$key] ?? '');
+                }
+            }
+        }
 
         foreach ($rows as $rowNumber => $columns) {
             foreach ($columns as $col => $value) {
