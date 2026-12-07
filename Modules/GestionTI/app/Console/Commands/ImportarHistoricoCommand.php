@@ -223,6 +223,15 @@ class ImportarHistoricoCommand extends Command
     private const OTROS_ACTIVOS_SHEET = 'Otros Activos';
 
     /**
+     * Hoja curada a mano con los directores / jefes-gerentes: una fila por
+     * persona (encabezados en la fila 1, datos desde la fila 2). Columnas:
+     * A Nombre, B Nivel (Director Ejecutivo / Director / Jefe / Gerente),
+     * C Número de empleado (vacío = provisional 999001+), D Variantes del
+     * nombre separadas por "|", E Puesto, F Área, G Empresa, H Correo.
+     */
+    private const DIRECTIVOS_SHEET = 'Directores y Gerentes';
+
+    /**
      * Grafías de Tipo de Equipo (sin acentos y en minúsculas) que se
      * homologan a uno de los 3 tipos canónicos de TIPO_HOMOLOGACION. El resto
      * de los valores se sigue creando tal cual, fuera de alcance.
@@ -311,6 +320,21 @@ class ImportarHistoricoCommand extends Command
     /** @var array<string, bool> folios de requisiciones de EBS ya importadas */
     private array $ebsCodes = [];
 
+    /** @var list<array{fila:int, nombre:string, nivel:?string, nivel_raw:string, numero:string, variantes:list<string>, puesto:string, area:string, empresa:string, correo:string}> */
+    private array $directivosRows = [];
+
+    /** @var array<string, int> nombre normalizado (canónico o variante) => empleado id, de la hoja de directivos */
+    private array $aliasEmpleado = [];
+
+    /** @var array<int, true> empleados con nivel fijado por la hoja (no se deriva) */
+    private array $nivelExplicito = [];
+
+    /** @var array<int, array<string, true>> empleado id => roles con los que lo referencia la jerarquía */
+    private array $referenciados = [];
+
+    /** @var array<string, list<int>> nombre normalizado => empleados con número provisional ya existentes */
+    private array $provisionalesPorNombre = [];
+
     private ?Spreadsheet $workbook = null;
 
     /** Prefijo de hoja para las referencias de fila de los reportes ('' = hoja Activos). */
@@ -376,7 +400,9 @@ class ImportarHistoricoCommand extends Command
                 $this->importRows($sheet, $lastRow);
                 $this->importMonitoresDeOtrosActivos();
                 $this->importStockSheets();
+                $this->importDirectivos();
                 $this->resolveJerarquia();
+                $this->derivarNiveles();
 
                 if ($this->dryRun) {
                     throw new \RuntimeException(self::DRY_RUN_SENTINEL);
@@ -426,6 +452,11 @@ class ImportarHistoricoCommand extends Command
             'monitores_de_otros_activos' => 0,
             'stock_creados' => 0,
             'stock_omitido_otras_hojas' => 0,
+            'directivos_creados' => 0,
+            'directivos_actualizados' => 0,
+            'directivos_no_creados' => 0,
+            'provisionales_promovidos' => 0,
+            'niveles_derivados' => 0,
             'costos_no_numericos' => 0,
             'estatus_no_mapeados' => 0,
             'modelos_omitidos_por_marca' => 0,
@@ -461,6 +492,9 @@ class ImportarHistoricoCommand extends Command
             'sic_no_encontrados' => [],
             'stock_creado' => [],
             'stock_omitido' => [],
+            'directivos_creados' => [],
+            'directivos_no_creados' => [],
+            'promociones' => [],
         ];
 
         $this->jerarquiaRaw = [];
@@ -494,6 +528,11 @@ class ImportarHistoricoCommand extends Command
         $this->ebsCodes = [];
         $this->workbook = null;
         $this->rowPrefix = '';
+        $this->directivosRows = [];
+        $this->aliasEmpleado = [];
+        $this->nivelExplicito = [];
+        $this->referenciados = [];
+        $this->provisionalesPorNombre = [];
     }
 
     /**
@@ -508,7 +547,7 @@ class ImportarHistoricoCommand extends Command
         $reader->setReadFilter(new RowRangeReadFilter(self::ROW_SCAN_CAP));
 
         $available = $reader->listWorksheetNames($path);
-        $wanted = array_values(array_intersect($available, array_merge([self::SHEET_NAME], array_keys(self::STOCK_SHEETS), self::OTHER_SHEETS)));
+        $wanted = array_values(array_intersect($available, array_merge([self::SHEET_NAME, self::DIRECTIVOS_SHEET], array_keys(self::STOCK_SHEETS), self::OTHER_SHEETS)));
 
         if (! in_array(self::SHEET_NAME, $wanted, true)) {
             throw new \RuntimeException('El archivo no tiene una hoja llamada "'.self::SHEET_NAME.'".');
@@ -517,8 +556,56 @@ class ImportarHistoricoCommand extends Command
         $reader->setLoadSheetsOnly($wanted);
         $this->workbook = $reader->load($path);
         $this->collectSeriesOfOtherSheets();
+        $this->parseDirectivosSheet();
 
         return $this->workbook->getSheetByName(self::SHEET_NAME);
+    }
+
+    private function parseDirectivosSheet(): void
+    {
+        $sheet = $this->workbook?->getSheetByName(self::DIRECTIVOS_SHEET);
+
+        if (! $sheet) {
+            return;
+        }
+
+        $last = min($sheet->getHighestRow(), self::ROW_SCAN_CAP);
+
+        for ($row = 2; $row <= $last; $row++) {
+            $get = fn (string $col): string => $this->clean($sheet->getCell($col.$row)->getValue());
+            $nombre = $get('A');
+
+            if ($nombre === '') {
+                continue;
+            }
+
+            $nivelRaw = $get('B');
+            $nivelKey = preg_replace('/[^a-z]/', '', Empleado::normalizarNombre($nivelRaw));
+            $nivel = match ($nivelKey) {
+                'directorejecutivo' => Empleado::NIVEL_DIRECTOR_EJECUTIVO,
+                'director' => Empleado::NIVEL_DIRECTOR,
+                'jefegerente', 'gerentejefe', 'jefe', 'gerente', 'jefeogerente', 'jefeinmediato' => Empleado::NIVEL_JEFE_GERENTE,
+                default => null,
+            };
+
+            $variantes = array_values(array_filter(array_map(
+                fn ($v) => $this->clean($v),
+                preg_split('/[|;\n]+/u', $get('D')) ?: []
+            ), fn ($v) => $v !== ''));
+
+            $this->directivosRows[] = [
+                'fila' => $row,
+                'nombre' => $nombre,
+                'nivel' => $nivel,
+                'nivel_raw' => $nivelRaw,
+                'numero' => $get('C'),
+                'variantes' => $variantes,
+                'puesto' => $get('E'),
+                'area' => $get('F'),
+                'empresa' => $get('G'),
+                'correo' => $get('H'),
+            ];
+        }
     }
 
     private function collectSeriesOfOtherSheets(): void
@@ -641,6 +728,23 @@ class ImportarHistoricoCommand extends Command
             ];
         }
 
+        foreach (Empleado::query()->whereRaw('LENGTH(numero_empleado) >= 6')->get(['id', 'numero_empleado', 'nombre']) as $empleado) {
+            if (Empleado::esNumeroProvisional($empleado->numero_empleado)) {
+                $this->provisionalesPorNombre[Empleado::normalizarNombre($empleado->nombre)][] = $empleado->id;
+            }
+        }
+
+        // Las variantes de la hoja de directivos apuntan al mismo provisional que su nombre canónico.
+        foreach ($this->directivosRows as $fila) {
+            $ids = $this->provisionalesPorNombre[Empleado::normalizarNombre($fila['nombre'])] ?? [];
+
+            if (count($ids) === 1) {
+                foreach ($fila['variantes'] as $variante) {
+                    $this->provisionalesPorNombre[Empleado::normalizarNombre($variante)] = $ids;
+                }
+            }
+        }
+
         foreach (EbsRequisition::query()->whereNotNull('code')->pluck('code') as $code) {
             $code = trim((string) $code);
 
@@ -757,6 +861,8 @@ class ImportarHistoricoCommand extends Command
             if (! preg_match('/^\d+$/', $numeroEmpleado)) {
                 $this->registrarEmpleadoNoNumerico($row, $numeroEmpleado, $nombre, $correo, $get(self::COL_SERIE), $get(self::COL_TIPO), $get(self::COL_UBICACION));
             }
+
+            $this->promoverProvisional($numeroEmpleado, $nombre);
 
             $empleado = Empleado::updateOrCreate(
                 ['numero_empleado' => $numeroEmpleado],
@@ -1239,7 +1345,7 @@ class ImportarHistoricoCommand extends Command
             ->orderBy('id')
             ->chunk(500, function ($chunk) use (&$normalizedNameToIds, &$idToNumero): void {
                 foreach ($chunk as $empleado) {
-                    $key = mb_strtolower(trim($empleado->nombre), 'UTF-8');
+                    $key = Empleado::normalizarNombre($empleado->nombre);
                     $normalizedNameToIds[$key][] = $empleado->id;
                     $idToNumero[$empleado->id] = $empleado->numero_empleado;
                 }
@@ -1267,11 +1373,16 @@ class ImportarHistoricoCommand extends Command
                     continue;
                 }
 
-                $key = mb_strtolower($rawName, 'UTF-8');
-                $candidates = $normalizedNameToIds[$key] ?? [];
+                $key = Empleado::normalizarNombre($rawName);
+
+                // Un alias de la hoja de directivos manda sobre la coincidencia por nombre.
+                $candidates = isset($this->aliasEmpleado[$key])
+                    ? [$this->aliasEmpleado[$key]]
+                    : ($normalizedNameToIds[$key] ?? []);
 
                 if (count($candidates) === 1) {
                     $updates[$column] = $candidates[0];
+                    $this->referenciados[$candidates[0]][$rawKey] = true;
 
                     continue;
                 }
@@ -1292,6 +1403,196 @@ class ImportarHistoricoCommand extends Command
 
             if ($updates !== []) {
                 Empleado::whereKey($data['empleado_id'])->update($updates);
+            }
+        }
+    }
+
+    /**
+     * Quien llega con número real y ya existía como provisional (mismo nombre)
+     * conserva su registro: se le cambia el número, no se duplica la persona.
+     */
+    private function promoverProvisional(string $numeroReal, string $nombre): void
+    {
+        if ($this->provisionalesPorNombre === [] || Empleado::esNumeroProvisional($numeroReal) || $nombre === '') {
+            return;
+        }
+
+        if (Empleado::where('numero_empleado', $numeroReal)->exists()) {
+            return;
+        }
+
+        $key = Empleado::normalizarNombre($nombre);
+        $ids = $this->provisionalesPorNombre[$key] ?? [];
+
+        if (count($ids) !== 1) {
+            return;
+        }
+
+        $empleado = Empleado::find($ids[0]);
+
+        if (! $empleado || ! $empleado->esProvisional()) {
+            return;
+        }
+
+        $anterior = $empleado->numero_empleado;
+        $empleado->update(['numero_empleado' => $numeroReal]);
+        unset($this->provisionalesPorNombre[$key]);
+
+        $this->summary['provisionales_promovidos']++;
+        $this->report['promociones'][] = [
+            'nombre' => $empleado->nombre,
+            'numero_anterior' => $anterior,
+            'numero_nuevo' => $numeroReal,
+        ];
+    }
+
+    /**
+     * Crea / actualiza a los directores y jefes-gerentes de la hoja curada
+     * "Directores y Gerentes". Sin número de empleado reciben uno provisional
+     * (999001, 999002...). Cada nombre y variante queda como alias para
+     * resolver la jerarquía de las demás filas.
+     */
+    private function importDirectivos(): void
+    {
+        if ($this->directivosRows === []) {
+            return;
+        }
+
+        $porNombre = [];
+
+        foreach (Empleado::query()->get(['id', 'nombre']) as $existente) {
+            $porNombre[Empleado::normalizarNombre($existente->nombre)][] = $existente->id;
+        }
+
+        $proximo = (int) Empleado::siguienteNumeroProvisional();
+
+        foreach ($this->directivosRows as $fila) {
+            $nombres = array_values(array_unique(array_filter(array_map(
+                fn ($n) => Empleado::normalizarNombre($n),
+                array_merge([$fila['nombre']], $fila['variantes'])
+            ))));
+
+            if ($fila['nivel'] === null) {
+                $this->noCreado($fila, 'Nivel no reconocido: "'.$fila['nivel_raw'].'" (usa Director Ejecutivo, Director o Jefe / Gerente); se omitió la fila');
+
+                continue;
+            }
+
+            $empleado = null;
+
+            if ($fila['numero'] !== '') {
+                $empleado = Empleado::where('numero_empleado', $fila['numero'])->first();
+            } else {
+                $ids = [];
+
+                foreach ($nombres as $nombreNormalizado) {
+                    foreach ($porNombre[$nombreNormalizado] ?? [] as $id) {
+                        $ids[$id] = true;
+                    }
+                }
+
+                if (count($ids) > 1) {
+                    $this->noCreado($fila, 'Ambiguo: hay '.count($ids).' empleados con ese nombre o sus variantes; indica el número de empleado en la columna C');
+
+                    continue;
+                }
+
+                if (count($ids) === 1) {
+                    $empleado = Empleado::find(array_key_first($ids));
+                }
+            }
+
+            $creado = false;
+
+            if (! $empleado) {
+                $numero = $fila['numero'] !== '' ? $fila['numero'] : (string) $proximo++;
+                $empleado = Empleado::create(['numero_empleado' => $numero, 'nombre' => $fila['nombre'], 'activo' => true]);
+                $porNombre[Empleado::normalizarNombre($fila['nombre'])][] = $empleado->id;
+                $creado = true;
+            }
+
+            $cambios = ['nivel_jerarquico' => $fila['nivel']];
+
+            if ($empleado->puesto_id === null && $fila['puesto'] !== '') {
+                $cambios['puesto_id'] = $this->resolveSimpleCatalog(Puesto::class, $fila['puesto'], $this->puestoCache, 'puestos');
+            }
+
+            if ($empleado->area_id === null && $fila['area'] !== '') {
+                $cambios['area_id'] = $this->resolveSimpleCatalog(Area::class, $fila['area'], $this->areaCache, 'areas');
+            }
+
+            if ($empleado->correo === null && $fila['correo'] !== '') {
+                $cambios['correo'] = $fila['correo'];
+            }
+
+            if ($empleado->empresa_id === null && $fila['empresa'] !== '') {
+                $empresa = Empresa::where('razon_social', $fila['empresa'])->orWhere('nombre_comercial', $fila['empresa'])->first();
+
+                if ($empresa) {
+                    $cambios['empresa_id'] = $empresa->id;
+                } else {
+                    $this->noCreado($fila, 'Empresa "'.$fila['empresa'].'" no existe en el catálogo; se dejó sin empresa (la persona sí se importó)', false);
+                }
+            }
+
+            $empleado->update($cambios);
+            $this->nivelExplicito[$empleado->id] = true;
+
+            foreach ($nombres as $nombreNormalizado) {
+                $this->aliasEmpleado[$nombreNormalizado] = $empleado->id;
+            }
+
+            if ($creado) {
+                $this->summary['directivos_creados']++;
+                $this->report['directivos_creados'][] = [
+                    'nombre' => $empleado->nombre,
+                    'numero_empleado' => $empleado->numero_empleado,
+                    'nivel' => Empleado::NIVELES[$fila['nivel']],
+                    'variantes' => implode(' | ', $fila['variantes']),
+                ];
+            } else {
+                $this->summary['directivos_actualizados']++;
+            }
+        }
+    }
+
+    private function noCreado(array $fila, string $motivo, bool $cuenta = true): void
+    {
+        if ($cuenta) {
+            $this->summary['directivos_no_creados']++;
+        }
+
+        $this->report['directivos_no_creados'][] = [
+            'fila_hoja' => $fila['fila'],
+            'nombre' => $fila['nombre'],
+            'motivo' => $motivo,
+        ];
+    }
+
+    /**
+     * Quien la jerarquía referencia y no tiene nivel (ni lo fijó la hoja de
+     * directivos) lo recibe según el rol más alto con el que aparece. Nunca
+     * pisa un nivel ya capturado (a mano o en una corrida anterior).
+     */
+    private function derivarNiveles(): void
+    {
+        $prioridad = [
+            'director_ejecutivo' => Empleado::NIVEL_DIRECTOR_EJECUTIVO,
+            'director' => Empleado::NIVEL_DIRECTOR,
+            'jefe' => Empleado::NIVEL_JEFE_GERENTE,
+        ];
+
+        foreach ($this->referenciados as $id => $roles) {
+            if (isset($this->nivelExplicito[$id])) {
+                continue;
+            }
+
+            foreach ($prioridad as $rol => $nivel) {
+                if (isset($roles[$rol])) {
+                    $this->summary['niveles_derivados'] += Empleado::whereKey($id)->whereNull('nivel_jerarquico')->update(['nivel_jerarquico' => $nivel]);
+
+                    break;
+                }
             }
         }
     }
@@ -1616,6 +1917,24 @@ class ImportarHistoricoCommand extends Command
         );
 
         $this->fillListSheet(
+            $spreadsheet->createSheet()->setTitle('Directivos creados'),
+            ['Nombre', 'Número de empleado', 'Nivel', 'Variantes'],
+            array_map(fn ($r) => [$r['nombre'], $r['numero_empleado'], $r['nivel'], $r['variantes']], $this->report['directivos_creados'])
+        );
+
+        $this->fillListSheet(
+            $spreadsheet->createSheet()->setTitle('Directivos con avisos'),
+            ['Fila de la hoja', 'Nombre', 'Aviso'],
+            array_map(fn ($r) => [$r['fila_hoja'], $r['nombre'], $r['motivo']], $this->report['directivos_no_creados'])
+        );
+
+        $this->fillListSheet(
+            $spreadsheet->createSheet()->setTitle('Numeros provisionales'),
+            ['Nombre', 'Número provisional anterior', 'Número real'],
+            array_map(fn ($r) => [$r['nombre'], $r['numero_anterior'], $r['numero_nuevo']], $this->report['promociones'])
+        );
+
+        $this->fillListSheet(
             $spreadsheet->createSheet()->setTitle('Stock ya en otras hojas'),
             ['Hoja', 'Fila', 'Número de serie'],
             array_map(fn ($r) => [$r['hoja'], $r['fila_excel'], $r['numero_serie']], $this->report['stock_omitido'])
@@ -1642,6 +1961,11 @@ class ImportarHistoricoCommand extends Command
             ['Filas sin número de serie', $this->summary['filas_sin_serie']],
             ['Altas de stock (hojas Stock, fuera de Activos)', $this->summary['stock_creados']],
             ['Stock omitido: su serie está en Otros Activos / Pendientes', $this->summary['stock_omitido_otras_hojas']],
+            ['Directivos creados desde la hoja "Directores y Gerentes"', $this->summary['directivos_creados']],
+            ['Directivos existentes actualizados (nivel, alias)', $this->summary['directivos_actualizados']],
+            ['Filas de directivos con aviso (ver hoja)', $this->summary['directivos_no_creados']],
+            ['Números provisionales reemplazados por el real', $this->summary['provisionales_promovidos']],
+            ['Niveles jerárquicos derivados de la jerarquía', $this->summary['niveles_derivados']],
             ['Registros de compliance creados', $this->summary['asset_compliances_creados']],
             ['Asignaciones (AssetAssignment) creadas', $this->summary['asset_assignments_creados']],
             ['Asignaciones cerradas por cambio de empleado', $this->summary['asignaciones_reasignadas']],
@@ -1735,6 +2059,11 @@ class ImportarHistoricoCommand extends Command
             ['Filas sin número de serie', $this->summary['filas_sin_serie']],
             ['Altas de stock', $this->summary['stock_creados']],
             ['Stock omitido (serie en Otros Activos/Pendientes)', $this->summary['stock_omitido_otras_hojas']],
+            ['Directivos creados (hoja Directores y Gerentes)', $this->summary['directivos_creados']],
+            ['Directivos existentes actualizados', $this->summary['directivos_actualizados']],
+            ['Filas de directivos con aviso', $this->summary['directivos_no_creados']],
+            ['Números provisionales promovidos a real', $this->summary['provisionales_promovidos']],
+            ['Niveles jerárquicos derivados', $this->summary['niveles_derivados']],
             ['Registros de compliance creados', $this->summary['asset_compliances_creados']],
             ['Asignaciones creadas', $this->summary['asset_assignments_creados']],
             ['Asignaciones cerradas por cambio de empleado', $this->summary['asignaciones_reasignadas']],

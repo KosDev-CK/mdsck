@@ -156,14 +156,15 @@ class EmpleadosTest extends TestCase
         ]);
     }
 
-    public function test_validation_requires_numero_empleado_and_nombre(): void
+    public function test_validation_requires_nombre_and_numero_is_optional_when_creating(): void
     {
         $this->actingAs($this->actingUser());
 
         Livewire::test(Empleados::class)
             ->call('create')
             ->call('save')
-            ->assertHasErrors(['form.numero_empleado', 'form.nombre']);
+            ->assertHasErrors(['form.nombre'])
+            ->assertHasNoErrors(['form.numero_empleado']);
     }
 
     public function test_can_save_leaving_optional_fk_selects_unassigned(): void
@@ -386,6 +387,153 @@ class EmpleadosTest extends TestCase
             ->assertSee('No se puede eliminar');
 
         $this->assertDatabaseHas('empleados', ['id' => $empleado->id]);
+    }
+
+    public function test_creating_without_numero_assigns_consecutive_provisional_numbers(): void
+    {
+        $this->actingAs($this->actingUser());
+
+        Livewire::test(Empleados::class)
+            ->call('create')
+            ->set('form.nombre', 'Sin Número Uno')
+            ->call('save')
+            ->assertHasNoErrors()
+            ->call('create')
+            ->set('form.numero_empleado', '')
+            ->set('form.nombre', 'Sin Número Dos')
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('empleados', ['nombre' => 'Sin Número Uno', 'numero_empleado' => '999001']);
+        $this->assertDatabaseHas('empleados', ['nombre' => 'Sin Número Dos', 'numero_empleado' => '999002']);
+    }
+
+    public function test_creating_with_own_numero_keeps_it(): void
+    {
+        $this->actingAs($this->actingUser());
+
+        Livewire::test(Empleados::class)
+            ->call('create')
+            ->set('form.numero_empleado', '12345')
+            ->set('form.nombre', 'Con Número')
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('empleados', ['nombre' => 'Con Número', 'numero_empleado' => '12345']);
+        $this->assertDatabaseMissing('empleados', ['numero_empleado' => '999001']);
+    }
+
+    public function test_editing_cannot_leave_numero_empleado_empty(): void
+    {
+        $this->actingAs($this->actingUser());
+
+        $empleado = Empleado::create(['numero_empleado' => '999001', 'nombre' => 'Provisional']);
+
+        Livewire::test(Empleados::class)
+            ->call('edit', $empleado->id)
+            ->set('form.numero_empleado', '')
+            ->call('save')
+            ->assertHasErrors(['form.numero_empleado']);
+
+        $this->assertSame('999001', $empleado->fresh()->numero_empleado);
+    }
+
+    public function test_provisional_numero_can_be_replaced_by_the_real_one_keeping_the_record(): void
+    {
+        $this->actingAs($this->actingUser());
+
+        $empleado = Empleado::create(['numero_empleado' => '999001', 'nombre' => 'Provisional']);
+
+        Livewire::test(Empleados::class)
+            ->call('edit', $empleado->id)
+            ->set('form.numero_empleado', '45678')
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $this->assertSame('45678', $empleado->fresh()->numero_empleado);
+        $this->assertSame(1, Empleado::count());
+    }
+
+    public function test_can_save_and_clear_nivel_jerarquico(): void
+    {
+        $this->actingAs($this->actingUser());
+
+        $component = Livewire::test(Empleados::class)
+            ->call('create')
+            ->set('form.numero_empleado', 'EMP-700')
+            ->set('form.nombre', 'Directora')
+            ->set('form.nivel_jerarquico', Empleado::NIVEL_DIRECTOR)
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $empleado = Empleado::where('numero_empleado', 'EMP-700')->firstOrFail();
+        $this->assertSame(Empleado::NIVEL_DIRECTOR, $empleado->nivel_jerarquico);
+
+        $component
+            ->call('edit', $empleado->id)
+            ->assertSet('form.nivel_jerarquico', Empleado::NIVEL_DIRECTOR)
+            ->set('form.nivel_jerarquico', '')
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $this->assertNull($empleado->fresh()->nivel_jerarquico);
+    }
+
+    public function test_nivel_jerarquico_must_be_a_valid_level(): void
+    {
+        $this->actingAs($this->actingUser());
+
+        Livewire::test(Empleados::class)
+            ->call('create')
+            ->set('form.numero_empleado', 'EMP-701')
+            ->set('form.nombre', 'Nivel Inválido')
+            ->set('form.nivel_jerarquico', 'rey')
+            ->call('save')
+            ->assertHasErrors(['form.nivel_jerarquico']);
+    }
+
+    /** Nombres de la tabla (no del HTML: los selects de línea de mando también listan empleados). */
+    private function nombresListados($component): array
+    {
+        return $component->viewData('records')->pluck('nombre')->sort()->values()->all();
+    }
+
+    public function test_can_filter_by_nivel(): void
+    {
+        $this->actingAs($this->actingUser());
+
+        Empleado::create(['numero_empleado' => 'N-1', 'nombre' => 'Ejecutivo Uno', 'nivel_jerarquico' => Empleado::NIVEL_DIRECTOR_EJECUTIVO]);
+        Empleado::create(['numero_empleado' => 'N-2', 'nombre' => 'Gerente Dos', 'nivel_jerarquico' => Empleado::NIVEL_JEFE_GERENTE]);
+        Empleado::create(['numero_empleado' => 'N-3', 'nombre' => 'Colaborador Tres']);
+
+        $component = Livewire::test(Empleados::class);
+        $this->assertSame(['Colaborador Tres', 'Ejecutivo Uno', 'Gerente Dos'], $this->nombresListados($component));
+
+        $component->set('nivel', Empleado::NIVEL_JEFE_GERENTE);
+        $this->assertSame(['Gerente Dos'], $this->nombresListados($component));
+
+        $component->set('nivel', 'ninguno');
+        $this->assertSame(['Colaborador Tres'], $this->nombresListados($component));
+
+        $component->set('nivel', '');
+        $this->assertCount(3, $component->viewData('records'));
+    }
+
+    public function test_can_filter_only_provisional_numbers(): void
+    {
+        $this->actingAs($this->actingUser());
+
+        Empleado::create(['numero_empleado' => '999001', 'nombre' => 'Persona Provisional']);
+        Empleado::create(['numero_empleado' => '123456', 'nombre' => 'Persona Seis Dígitos']);
+        Empleado::create(['numero_empleado' => 'EMP-900', 'nombre' => 'Persona Alfanumérica']);
+
+        $component = Livewire::test(Empleados::class)->assertSee('Número provisional');
+
+        $component->set('soloProvisionales', true);
+        $this->assertSame(['Persona Provisional'], $this->nombresListados($component));
+
+        $component->set('soloProvisionales', false);
+        $this->assertCount(3, $component->viewData('records'));
     }
 
     public function test_screen_is_seeded_and_visible_to_administrador(): void

@@ -464,6 +464,139 @@ class ImportarHistoricoCommandTest extends TestCase
         $this->assertNotSame($variante->id, $monitor->id);
     }
 
+    /** Dos filas con el mismo director escrito de formas distintas + un jefe que no tiene activo propio. */
+    private function filasConDirectoresConVariantes(): array
+    {
+        return [
+            15 => ['A' => 6001, 'B' => 'Ana Uno', 'N' => 'Zagorin Dabaah Isaac', 'G' => 'Dir Falso Uno', 'P' => 'Portátil', 'Q' => 'Dell', 'R' => 'L1', 'S' => 'SN-D1', 'AP' => 'Asignado'],
+            16 => ['A' => 6002, 'B' => 'Beto Dos', 'N' => 'Zagorin Dabbah Issac', 'O' => 'ZAGORIN DABBAH ISSAC', 'P' => 'Portátil', 'Q' => 'Dell', 'R' => 'L1', 'S' => 'SN-D2', 'AP' => 'Asignado'],
+        ];
+    }
+
+    public function test_directivos_sheet_creates_provisional_numbers_and_resolves_name_variants(): void
+    {
+        $this->artisan('module:seed', ['module' => 'GestionTI']);
+
+        $file = $this->buildFixtureWorkbook([], $this->filasConDirectoresConVariantes(), [], [], [], [
+            ['Isaac Zagorin Dabbah', 'Director', '', 'Zagorin Dabaah Isaac | Zagorin Dabbah Issac', 'Director General', 'Dirección', '', 'isaac@empresauno.mx'],
+        ]);
+        $this->extraFiles[] = $file;
+
+        $report = $this->reportPath('directivos');
+        Artisan::call('gestionti:importar-historico', ['--path' => $file, '--report' => $report]);
+
+        $isaac = Empleado::where('nombre', 'Isaac Zagorin Dabbah')->firstOrFail();
+        $this->assertSame('999001', $isaac->numero_empleado);
+        $this->assertTrue($isaac->esProvisional());
+        $this->assertSame(Empleado::NIVEL_DIRECTOR, $isaac->nivel_jerarquico);
+        $this->assertSame('Director General', $isaac->puesto?->nombre);
+        $this->assertSame('isaac@empresauno.mx', $isaac->correo);
+
+        // Las dos grafías del Excel resuelven a la misma persona: no se crean fantasmas.
+        $this->assertSame(1, Empleado::where('nombre', 'like', '%Zagorin%')->count());
+        $this->assertSame($isaac->id, Empleado::where('numero_empleado', '6001')->value('director_id'));
+        $this->assertSame($isaac->id, Empleado::where('numero_empleado', '6002')->value('director_id'));
+        // La fila 16 lo cita como director ejecutivo con otra grafía de mayúsculas: el nivel fijado por la hoja no se pisa.
+        $this->assertSame($isaac->id, Empleado::where('numero_empleado', '6002')->value('director_ejecutivo_id'));
+        $this->assertSame(Empleado::NIVEL_DIRECTOR, $isaac->fresh()->nivel_jerarquico);
+
+        $sheet = IOFactory::load($report)->getSheetByName('Directivos creados');
+        $this->assertSame('999001', (string) $sheet->getCell('B2')->getValue());
+
+        // Segunda corrida: ni duplica ni cambia el número provisional.
+        $total = Empleado::count();
+        Artisan::call('gestionti:importar-historico', ['--path' => $file, '--report' => $this->reportPath('directivos2')]);
+        $this->assertSame($total, Empleado::count());
+        $this->assertSame('999001', $isaac->fresh()->numero_empleado);
+    }
+
+    public function test_directivos_sheet_updates_existing_employee_ignoring_accents_and_asks_to_disambiguate(): void
+    {
+        $this->artisan('module:seed', ['module' => 'GestionTI']);
+
+        $file = $this->buildFixtureWorkbook([], [], [], [], [], [
+            ['MARÍA LÓPEZ', 'Director Ejecutivo', '', '', '', '', '', ''],
+            ['Pedro Ruiz', 'Director', '', '', '', '', '', ''],
+            ['Pedro Ruiz', 'Director', '2001', '', '', '', '', ''],
+            ['Quien Sea', 'Capitán', '', '', '', '', '', ''],
+        ]);
+        $this->extraFiles[] = $file;
+
+        $report = $this->reportPath('directivos-exist');
+        Artisan::call('gestionti:importar-historico', ['--path' => $file, '--report' => $report]);
+
+        // "María López" ya existe (1002, "Maria Lopez"): solo recibe el nivel, no se crea otra persona.
+        $maria = Empleado::where('numero_empleado', '1002')->firstOrFail();
+        $this->assertSame(Empleado::NIVEL_DIRECTOR_EJECUTIVO, $maria->nivel_jerarquico);
+        $this->assertSame(1, Empleado::whereRaw("LOWER(nombre) LIKE '%lopez%'")->count());
+
+        // "Pedro Ruiz" sin número es ambiguo (2001 y 2002); con número 2001 se aplica a ese.
+        $this->assertSame(Empleado::NIVEL_DIRECTOR, Empleado::where('numero_empleado', '2001')->value('nivel_jerarquico'));
+        $this->assertNull(Empleado::where('numero_empleado', '2002')->value('nivel_jerarquico'));
+        $this->assertSame(0, Empleado::where('numero_empleado', '>=', '999000')->count());
+
+        $avisos = IOFactory::load($report)->getSheetByName('Directivos con avisos');
+        $textos = [];
+        for ($row = 2; $row <= $avisos->getHighestRow(); $row++) {
+            $textos[] = (string) $avisos->getCell('C'.$row)->getValue();
+        }
+        $this->assertCount(2, $textos);
+        $this->assertStringContainsString('Ambiguo', $textos[0]);
+        $this->assertStringContainsString('Nivel no reconocido', $textos[1]);
+    }
+
+    public function test_levels_are_derived_from_the_hierarchy_without_overwriting_existing_levels(): void
+    {
+        $this->artisan('module:seed', ['module' => 'GestionTI']);
+
+        Artisan::call('gestionti:importar-historico', ['--path' => $this->fixturePath, '--report' => $this->reportPath('niv1')]);
+
+        // Juan Perez (1001) tiene de jefe a Maria Lopez (1002): queda como jefe/gerente sin que nadie lo capture.
+        $maria = Empleado::where('numero_empleado', '1002')->firstOrFail();
+        $this->assertSame(Empleado::NIVEL_JEFE_GERENTE, $maria->nivel_jerarquico);
+
+        // Un nivel capturado a mano no se pisa al reimportar.
+        $maria->update(['nivel_jerarquico' => Empleado::NIVEL_DIRECTOR]);
+        Artisan::call('gestionti:importar-historico', ['--path' => $this->fixturePath, '--report' => $this->reportPath('niv2')]);
+        $this->assertSame(Empleado::NIVEL_DIRECTOR, $maria->fresh()->nivel_jerarquico);
+    }
+
+    public function test_provisional_number_is_replaced_by_the_real_one_keeping_the_same_record(): void
+    {
+        $this->artisan('module:seed', ['module' => 'GestionTI']);
+
+        $primero = $this->buildFixtureWorkbook([], [], [], [], [], [
+            ['Carlos Director', 'Director', '', '', '', '', '', ''],
+        ]);
+        $this->extraFiles[] = $primero;
+        Artisan::call('gestionti:importar-historico', ['--path' => $primero, '--report' => $this->reportPath('prom1')]);
+
+        $provisional = Empleado::where('nombre', 'Carlos Director')->firstOrFail();
+        $this->assertSame('999001', $provisional->numero_empleado);
+
+        // Luego llega con número real en la hoja de activos (y se le asigna un equipo).
+        $segundo = $this->buildFixtureWorkbook([], [
+            15 => ['A' => 5555, 'B' => 'CARLOS DIRECTOR', 'P' => 'Portátil', 'Q' => 'Dell', 'R' => 'L1', 'S' => 'SN-CD', 'AP' => 'Asignado'],
+        ], [], [], [], [
+            ['Carlos Director', 'Director', '', '', '', '', '', ''],
+        ]);
+        $this->extraFiles[] = $segundo;
+
+        $report = $this->reportPath('prom2');
+        Artisan::call('gestionti:importar-historico', ['--path' => $segundo, '--report' => $report]);
+
+        $this->assertSame(1, Empleado::whereRaw("LOWER(nombre) = 'carlos director'")->count());
+        $real = Empleado::where('numero_empleado', '5555')->firstOrFail();
+        $this->assertSame($provisional->id, $real->id, 'Debe ser el mismo registro: se cambia el número, no se duplica la persona.');
+        $this->assertSame(Empleado::NIVEL_DIRECTOR, $real->nivel_jerarquico);
+        $this->assertSame(1, AssetAssignment::where('empleado_id', $real->id)->count());
+        $this->assertFalse(Empleado::where('numero_empleado', '999001')->exists());
+
+        $sheet = IOFactory::load($report)->getSheetByName('Numeros provisionales');
+        $this->assertSame('999001', (string) $sheet->getCell('B2')->getValue());
+        $this->assertSame('5555', (string) $sheet->getCell('C2')->getValue());
+    }
+
     public function test_tipo_variants_are_homologated_and_nbsp_is_stripped(): void
     {
         $this->artisan('module:seed', ['module' => 'GestionTI']);
@@ -549,7 +682,7 @@ class ImportarHistoricoCommandTest extends TestCase
      * Excel histórico real (hoja "Activos", encabezados en la fila 3, datos
      * desde la fila 4), cubriendo los escenarios descritos en la tarea.
      */
-    private function buildFixtureWorkbook(array $overrides = [], array $extraRows = [], array $stockRows = [], array $pendientesSeries = [], array $otrosRows = []): string
+    private function buildFixtureWorkbook(array $overrides = [], array $extraRows = [], array $stockRows = [], array $pendientesSeries = [], array $otrosRows = [], array $directivos = []): string
     {
         $spreadsheet = new Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
@@ -660,6 +793,24 @@ class ImportarHistoricoCommandTest extends TestCase
         }
 
         $rows += $extraRows;
+
+        if ($directivos !== []) {
+            // Hoja curada: A Nombre, B Nivel, C Número, D Variantes (|), E Puesto, F Área, G Empresa, H Correo.
+            $hoja = $spreadsheet->createSheet();
+            $hoja->setTitle('Directores y Gerentes');
+
+            foreach (['Nombre', 'Nivel', 'Número de empleado', 'Variantes', 'Puesto', 'Área', 'Empresa', 'Correo'] as $i => $label) {
+                $hoja->setCellValue(chr(65 + $i).'1', $label);
+            }
+
+            foreach (array_values($directivos) as $i => $directivo) {
+                foreach (array_values($directivo) as $j => $value) {
+                    if ($value !== '' && $value !== null) {
+                        $hoja->setCellValue(chr(65 + $j).(2 + $i), $value);
+                    }
+                }
+            }
+        }
 
         if ($otrosRows !== []) {
             // "Otros Activos": mismo layout que Activos; solo se importan los monitores.

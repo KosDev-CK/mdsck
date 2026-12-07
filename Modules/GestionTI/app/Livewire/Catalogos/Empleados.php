@@ -26,15 +26,25 @@ class Empleados extends Component
     #[Url(as: 'search')]
     public string $search = '';
 
+    #[Url(as: 'nivel')]
+    public string $nivel = '';
+
+    #[Url(as: 'provisionales')]
+    public bool $soloProvisionales = false;
+
     public bool $showModal = false;
 
     protected function rules(): array
     {
         return [
+            // Al crear es opcional (si va vacío se asigna uno provisional en
+            // save()); al editar es obligatorio — es justo el campo que se
+            // edita para reemplazar el provisional por el número real.
             'form.numero_empleado' => [
-                'required', 'string', 'max:255',
+                $this->editingId ? 'required' : 'nullable', 'string', 'max:255',
                 Rule::unique('empleados', 'numero_empleado')->ignore($this->editingId),
             ],
+            'form.nivel_jerarquico' => ['nullable', Rule::in(array_keys(Empleado::NIVELES))],
             'form.nombre' => 'required|string|max:255',
             'form.correo' => 'nullable|email|max:255',
             'form.rfc' => 'nullable|string|max:255',
@@ -54,11 +64,22 @@ class Empleados extends Component
         $this->resetPage();
     }
 
+    public function updatingNivel(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatingSoloProvisionales(): void
+    {
+        $this->resetPage();
+    }
+
     public function create(): void
     {
         $this->editingId = null;
         $this->form = [
             'numero_empleado' => null,
+            'nivel_jerarquico' => null,
             'nombre' => null,
             'correo' => null,
             'rfc' => null,
@@ -82,6 +103,7 @@ class Empleados extends Component
         $this->editingId = $id;
         $this->form = [
             'numero_empleado' => $record->numero_empleado,
+            'nivel_jerarquico' => $record->nivel_jerarquico,
             'nombre' => $record->nombre,
             'correo' => $record->correo,
             'rfc' => $record->rfc,
@@ -106,7 +128,7 @@ class Empleados extends Component
      */
     private function nullifyEmptyForeignKeys(): void
     {
-        foreach (['puesto_id', 'area_id', 'ubicacion_id', 'unidad_negocio_id', 'empresa_id', 'jefe_inmediato_id', 'director_id', 'director_ejecutivo_id'] as $field) {
+        foreach (['nivel_jerarquico', 'puesto_id', 'area_id', 'ubicacion_id', 'unidad_negocio_id', 'empresa_id', 'jefe_inmediato_id', 'director_id', 'director_ejecutivo_id'] as $field) {
             if (($this->form[$field] ?? null) === '') {
                 $this->form[$field] = null;
             }
@@ -116,6 +138,17 @@ class Empleados extends Component
     public function save(): void
     {
         $this->nullifyEmptyForeignKeys();
+
+        if (is_string($this->form['numero_empleado'] ?? null)) {
+            $this->form['numero_empleado'] = trim($this->form['numero_empleado']);
+        }
+
+        // Al crear sin número corporativo se asigna uno provisional; al editar
+        // el campo sigue siendo obligatorio (ver rules()).
+        if (! $this->editingId && ($this->form['numero_empleado'] ?? '') === '') {
+            $this->form['numero_empleado'] = Empleado::siguienteNumeroProvisional();
+        }
+
         $this->validate();
 
         if ($this->editingId) {
@@ -180,11 +213,25 @@ class Empleados extends Component
                         ->orWhere('correo', 'like', "%{$this->search}%");
                 });
             })
+            ->when($this->nivel === 'ninguno', fn ($q) => $q->whereNull('nivel_jerarquico'))
+            ->when(array_key_exists($this->nivel, Empleado::NIVELES), fn ($q) => $q->where('nivel_jerarquico', $this->nivel))
+            ->when($this->soloProvisionales, function ($q) {
+                // Portable (SQLite/MySQL): el prefiltro por longitud acota los
+                // candidatos y la regla exacta se aplica en PHP.
+                $ids = Empleado::query()
+                    ->whereRaw('LENGTH(numero_empleado) >= 6')
+                    ->get(['id', 'numero_empleado'])
+                    ->filter(fn ($e) => $e->esProvisional())
+                    ->pluck('id');
+
+                $q->whereIn('id', $ids);
+            })
             ->orderBy('nombre')
             ->paginate(10);
 
         return view('gestionti::livewire.catalogos.empleados', [
             'records' => $records,
+            'nivelOptions' => Empleado::NIVELES,
             'puestoOptions' => Puesto::where('activo', true)->orderBy('nombre')->get(),
             'areaOptions' => Area::where('activo', true)->orderBy('nombre')->get(),
             'ubicacionOptions' => Ubicacion::where('activo', true)->orderBy('nombre')->get(),
