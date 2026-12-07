@@ -436,6 +436,34 @@ class ImportarHistoricoCommandTest extends TestCase
         $this->assertSame(12, Asset::count());
     }
 
+    public function test_homologation_wins_over_tipos_left_by_an_earlier_import(): void
+    {
+        $this->artisan('module:seed', ['module' => 'GestionTI']);
+
+        // Catálogo como el de una base que ya importó el Excel viejo.
+        TipoEquipo::create(['nombre' => 'MONITOR', 'en_alcance' => false]);
+        $variante = TipoEquipo::create(['nombre' => 'Prtátil', 'en_alcance' => false]);
+
+        $file = $this->buildFixtureWorkbook([], [
+            15 => ['A' => 9101, 'B' => 'Rosa Gil', 'P' => 'Prtátil', 'Q' => 'Dell', 'R' => 'Latitude 5420', 'S' => 'SN-OLD1', 'AP' => 'Asignado'],
+            16 => ['A' => 9102, 'B' => 'Eva Soto', 'P' => 'MONITOR', 'Q' => 'LG', 'R' => '24ML600', 'S' => 'SN-OLD2', 'AP' => 'Asignado'],
+        ]);
+        $this->extraFiles[] = $file;
+
+        Artisan::call('gestionti:importar-historico', ['--path' => $file, '--report' => $this->reportPath('old-tipos')]);
+
+        $laptop = Asset::where('numero_serie', 'SN-OLD1')->firstOrFail()->tipoEquipo;
+        $this->assertSame('Laptop', $laptop->nombre);
+        $this->assertNotSame($variante->id, $laptop->id, 'La grafía vieja no debe ganarle a la homologación.');
+
+        $monitor = Asset::where('numero_serie', 'SN-OLD2')->firstOrFail()->tipoEquipo;
+        // (En MySQL la comparación no distingue mayúsculas y reutiliza/renombra el "MONITOR"
+        // viejo; SQLite de las pruebas sí las distingue y crea uno nuevo: ambos quedan correctos.)
+        $this->assertSame('Monitor', $monitor->fresh()->nombre);
+        $this->assertTrue((bool) $monitor->fresh()->en_alcance);
+        $this->assertNotSame($variante->id, $monitor->id);
+    }
+
     public function test_tipo_variants_are_homologated_and_nbsp_is_stripped(): void
     {
         $this->artisan('module:seed', ['module' => 'GestionTI']);

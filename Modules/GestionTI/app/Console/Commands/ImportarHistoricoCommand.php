@@ -282,6 +282,9 @@ class ImportarHistoricoCommand extends Command
     /** @var array<string, array{id:int, nombre:string}> */
     private array $tipoEquipoCache = [];
 
+    /** @var array<string, array{0:int, 1:string}> tipos canónicos ya resueltos en esta corrida */
+    private array $tipoCanonicalCache = [];
+
     private array $estatusIdByCodigo = [];
 
     /** @var array<string, array{id:int, origen:string}> serie normalizada => activo existente en BD */
@@ -479,6 +482,7 @@ class ImportarHistoricoCommand extends Command
         $this->proveedorCache = [];
         $this->validadorCache = [];
         $this->tipoEquipoCache = [];
+        $this->tipoCanonicalCache = [];
         $this->estatusIdByCodigo = [];
         $this->serieIndex = [];
         $this->portalManaged = [];
@@ -1395,27 +1399,58 @@ class ImportarHistoricoCommand extends Command
 
     private function resolveTipoEquipo(string $raw): array
     {
-        if (isset($this->tipoEquipoCache[$raw])) {
-            return [$this->tipoEquipoCache[$raw]['id'], $this->tipoEquipoCache[$raw]['nombre']];
-        }
-
+        // Primero la homologación a los 3 tipos canónicos: en una base que ya
+        // trae tipos importados antes (con otra grafía: "MONITOR", "Prtátil"...)
+        // el caché por texto crudo devolvería el tipo viejo fuera de alcance.
         $canonical = $this->canonicalTipoKey($raw);
 
         if (isset(self::TIPO_HOMOLOGACION[$canonical])) {
             $target = self::TIPO_HOMOLOGACION[$canonical];
+
+            if (isset($this->tipoCanonicalCache[$target['nombre']])) {
+                return $this->tipoCanonicalCache[$target['nombre']];
+            }
+
             $tipo = TipoEquipo::firstOrCreate(
                 ['nombre' => $target['nombre']],
                 ['en_alcance' => $target['en_alcance']]
             );
-        } else {
-            // Fuera de alcance: se migra tal cual (de solo consulta). Las
-            // grafías conocidas de Laptop/PC/Monitor ya se homologaron arriba
-            // (TIPO_VARIANTES) — ver docs/gestionti-progreso.md.
-            $tipo = TipoEquipo::firstOrCreate(
-                ['nombre' => $raw],
-                ['en_alcance' => false]
-            );
+
+            // La BD compara sin distinguir mayúsculas: "Monitor" encuentra un
+            // "MONITOR" importado antes (fuera de alcance). Se deja con el
+            // nombre canónico y dentro del alcance, como un tipo recién creado.
+            $cambios = [];
+
+            if ($tipo->nombre !== $target['nombre']) {
+                $cambios['nombre'] = $target['nombre'];
+            }
+
+            if ($target['en_alcance'] && ! $tipo->en_alcance) {
+                $cambios['en_alcance'] = true;
+            }
+
+            if ($cambios !== []) {
+                $tipo->update($cambios);
+            }
+
+            if ($tipo->wasRecentlyCreated) {
+                $this->summary['catalogos_creados']['tipos_equipo']++;
+            }
+
+            return $this->tipoCanonicalCache[$target['nombre']] = [$tipo->id, $tipo->nombre];
         }
+
+        if (isset($this->tipoEquipoCache[$raw])) {
+            return [$this->tipoEquipoCache[$raw]['id'], $this->tipoEquipoCache[$raw]['nombre']];
+        }
+
+        // Fuera de alcance: se migra tal cual (de solo consulta). Las grafías
+        // conocidas de Laptop/PC/Monitor ya se homologaron arriba
+        // (TIPO_VARIANTES) — ver docs/gestionti-progreso.md.
+        $tipo = TipoEquipo::firstOrCreate(
+            ['nombre' => $raw],
+            ['en_alcance' => false]
+        );
 
         if ($tipo->wasRecentlyCreated) {
             $this->summary['catalogos_creados']['tipos_equipo']++;
