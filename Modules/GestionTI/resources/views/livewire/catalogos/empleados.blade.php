@@ -19,12 +19,29 @@
 
     <x-ui.card padding="p-5">
         <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <input
-                wire:model.live.debounce.300ms="search"
-                type="search"
-                placeholder="Buscar..."
-                class="w-full sm:w-64 rounded-md border-gray-300 shadow-sm sm:text-sm dark:bg-gray-800 dark:border-gray-700 dark:text-gray-100"
-            >
+            <div class="flex flex-wrap items-center gap-3">
+                <input
+                    wire:model.live.debounce.300ms="search"
+                    type="search"
+                    placeholder="Buscar..."
+                    class="w-full sm:w-64 rounded-md border-gray-300 shadow-sm sm:text-sm dark:bg-gray-800 dark:border-gray-700 dark:text-gray-100"
+                >
+                <select
+                    wire:model.live="nivel"
+                    aria-label="Nivel"
+                    class="rounded-md border-gray-300 shadow-sm sm:text-sm dark:bg-gray-800 dark:border-gray-700 dark:text-gray-100"
+                >
+                    <option value="">Nivel: Todos</option>
+                    @foreach ($nivelOptions as $clave => $etiqueta)
+                        <option value="{{ $clave }}">{{ $etiqueta }}</option>
+                    @endforeach
+                    <option value="ninguno">Sin nivel</option>
+                </select>
+                <label class="inline-flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                    <input type="checkbox" wire:model.live="soloProvisionales" class="rounded border-gray-300 text-primary focus:ring-primary dark:bg-gray-800 dark:border-gray-700">
+                    Solo con número provisional
+                </label>
+            </div>
             <div class="flex items-center gap-2">
                 <a href="{{ route('gestionti.catalogos.empleados.export', ['search' => $search]) }}">
                     <x-ui.button type="button" variant="secondary">Exportar a Excel</x-ui.button>
@@ -33,11 +50,21 @@
             </div>
         </div>
 
-        <x-ui.table :headers="['Número de empleado', 'Nombre', 'Correo', 'Puesto', 'Estatus', '']" :empty="$records->isEmpty()" empty-description="Agrega el primero con el botón Nuevo.">
+        <x-ui.table :headers="['Número de empleado', 'Nombre', 'Nivel', 'Correo', 'Puesto', 'Estatus', '']" :empty="$records->isEmpty()" empty-description="Agrega el primero con el botón Nuevo.">
             @foreach ($records as $record)
                 <tr wire:key="empleado-{{ $record->id }}" class="border-b border-gray-50 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-800/50 transition-colors">
-                    <td class="py-2 font-medium text-gray-900 dark:text-gray-100">{{ $record->numero_empleado }}</td>
+                    <td class="py-2 font-medium text-gray-900 dark:text-gray-100">
+                        {{ $record->numero_empleado }}
+                        @if ($record->esProvisional())
+                            <x-ui.badge color="amber" class="ml-1">Número provisional</x-ui.badge>
+                        @endif
+                    </td>
                     <td class="py-2">{{ $record->nombre }}</td>
+                    <td class="py-2">
+                        @if ($record->nivelLabel())
+                            <x-ui.badge color="indigo">{{ $record->nivelLabel() }}</x-ui.badge>
+                        @endif
+                    </td>
                     <td class="py-2 text-gray-500 dark:text-gray-400">{{ $record->correo }}</td>
                     <td class="py-2 text-gray-500 dark:text-gray-400">{{ $record->puesto?->nombre }}</td>
                     <td class="py-2">
@@ -72,9 +99,21 @@
     <x-ui.modal model="showModal" :title="($editingId ? 'Editar' : 'Nuevo') . ' — Empleado'" max-width="max-w-2xl">
         <form wire:submit="save" class="space-y-4">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <x-ui.input label="Número de empleado" name="form.numero_empleado" wire:model="form.numero_empleado" />
+                <x-ui.input
+                    label="Número de empleado"
+                    name="form.numero_empleado"
+                    wire:model="form.numero_empleado"
+                    :hint="$editingId ? 'Si es un número provisional, reemplázalo aquí por el corporativo; sus asignaciones se conservan.' : 'Si aún no tiene número corporativo, déjalo vacío y se asigna uno provisional (desde 999000); cuando llegue el real, edítalo aquí mismo.'"
+                />
                 <x-ui.input label="Nombre" name="form.nombre" wire:model="form.nombre" />
             </div>
+
+            <x-ui.select label="Nivel jerárquico" name="form.nivel_jerarquico" wire:model="form.nivel_jerarquico">
+                <option value="">Sin nivel / colaborador</option>
+                @foreach ($nivelOptions as $clave => $etiqueta)
+                    <option value="{{ $clave }}">{{ $etiqueta }}</option>
+                @endforeach
+            </x-ui.select>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <x-ui.input label="Correo" name="form.correo" type="email" wire:model="form.correo" />
