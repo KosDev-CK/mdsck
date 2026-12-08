@@ -7,7 +7,7 @@ return [
     'reglas' => [
         'Usa "Desactivar" en vez de borrar cuando algo ya no se debe usar: así no se pierde el historial de solicitudes, recepciones o facturas que lo referencian.',
         '"Eliminar" solo funciona con registros que nunca se usaron; si algo los referencia, el sistema lo rechaza y te dice cuántos registros lo usan. En ese caso desactívalo o fusiónalo.',
-        '"Fusionar duplicados" repunta todas las referencias del registro a eliminar hacia el que se conserva y borra el duplicado; no se puede deshacer. No aplica en Artículos EBS.',
+        '"Fusionar duplicados" te deja marcar varios registros a eliminar y elegir uno solo que se conserva: repunta todas las referencias de los marcados hacia ese registro y borra los duplicados; no se puede deshacer. No aplica en Artículos EBS.',
         '"Exportar a Excel" descarga la pestaña que estás viendo, respetando la búsqueda activa.',
         'Solo los registros ACTIVOS aparecen como opción al capturar una solicitud nueva.',
     ],

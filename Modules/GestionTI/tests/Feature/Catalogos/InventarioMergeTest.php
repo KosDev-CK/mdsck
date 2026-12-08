@@ -115,7 +115,7 @@ class InventarioMergeTest extends TestCase
 
         Livewire::test(Inventario::class)
             ->call('openMerge')
-            ->set('mergeDeleteId', $duplicate->id)
+            ->set('mergeDeleteIds', [$duplicate->id])
             ->set('mergeKeepId', $keep->id)
             ->call('confirmMerge')
             ->assertHasNoErrors();
@@ -146,7 +146,7 @@ class InventarioMergeTest extends TestCase
         Livewire::test(Inventario::class)
             ->call('setTab', 'procesadores')
             ->call('openMerge')
-            ->set('mergeDeleteId', $duplicate->id)
+            ->set('mergeDeleteIds', [$duplicate->id])
             ->set('mergeKeepId', $keep->id)
             ->call('confirmMerge')
             ->assertHasNoErrors();
@@ -174,7 +174,7 @@ class InventarioMergeTest extends TestCase
         Livewire::test(Inventario::class)
             ->call('setTab', $tab)
             ->call('openMerge')
-            ->set('mergeDeleteId', $duplicadoId)
+            ->set('mergeDeleteIds', [$duplicadoId])
             ->set('mergeKeepId', $conservarId)
             ->call('confirmMerge')
             ->assertHasNoErrors();
@@ -306,6 +306,139 @@ class InventarioMergeTest extends TestCase
         $this->assertNull(Validador::find($duplicado->id));
     }
 
+    public function test_can_merge_several_duplicates_into_a_single_record_at_once(): void
+    {
+        $this->actingAs($this->actingUser());
+
+        $keep = Ram::create(['nombre' => '16.00 Gb']);
+        $dup1 = Ram::create(['nombre' => '16 Gb']);
+        $dup2 = Ram::create(['nombre' => '16.0 Gb']);
+        $dup3 = Ram::create(['nombre' => '16.00GB']);
+        $otro = Ram::create(['nombre' => '8.00 Gb']);
+
+        $a1 = $this->nuevoAsset(['ram_id' => $dup1->id]);
+        $a2 = $this->nuevoAsset(['ram_id' => $dup2->id]);
+        $a3 = $this->nuevoAsset(['ram_id' => $dup3->id]);
+        $aKeep = $this->nuevoAsset(['ram_id' => $keep->id]);
+        $aOtro = $this->nuevoAsset(['ram_id' => $otro->id]);
+
+        Livewire::test(Inventario::class)
+            ->call('setTab', 'rams')
+            ->call('openMerge')
+            ->set('mergeDeleteIds', [$dup1->id, $dup2->id, $dup3->id])
+            ->set('mergeKeepId', $keep->id)
+            ->call('confirmMerge')
+            ->assertHasNoErrors()
+            ->assertSet('showMergeModal', false)
+            ->assertSet('mergeDeleteIds', []);
+
+        foreach ([$a1, $a2, $a3, $aKeep] as $asset) {
+            $this->assertSame($keep->id, $asset->fresh()->ram_id);
+        }
+
+        $this->assertSame($otro->id, $aOtro->fresh()->ram_id, 'Un registro no marcado no debe tocarse.');
+        $this->assertNull(Ram::find($dup1->id));
+        $this->assertNull(Ram::find($dup2->id));
+        $this->assertNull(Ram::find($dup3->id));
+        $this->assertNotNull(Ram::find($keep->id));
+        $this->assertNotNull(Ram::find($otro->id));
+    }
+
+    public function test_choosing_the_record_to_keep_unchecks_it_from_the_records_to_delete(): void
+    {
+        $this->actingAs($this->actingUser());
+
+        $a = Ram::create(['nombre' => '8 Gb']);
+        $b = Ram::create(['nombre' => '8.00 Gb']);
+        $c = Ram::create(['nombre' => '8 GB']);
+
+        Livewire::test(Inventario::class)
+            ->call('setTab', 'rams')
+            ->call('openMerge')
+            ->set('mergeDeleteIds', [$a->id, $b->id, $c->id])
+            ->set('mergeKeepId', $b->id)
+            ->assertSet('mergeDeleteIds', [$a->id, $c->id]);
+    }
+
+    public function test_select_all_visible_marks_them_except_the_one_to_keep(): void
+    {
+        $this->actingAs($this->actingUser());
+
+        $a = Ram::create(['nombre' => '4 Gb']);
+        $b = Ram::create(['nombre' => '4.00 Gb']);
+        $c = Ram::create(['nombre' => '4 GB']);
+
+        Livewire::test(Inventario::class)
+            ->call('setTab', 'rams')
+            ->call('openMerge')
+            ->set('mergeKeepId', $b->id)
+            ->call('selectAllVisibleForMerge', [$a->id, $b->id, $c->id])
+            ->assertSet('mergeDeleteIds', [$a->id, $c->id])
+            ->call('clearMergeSelection')
+            ->assertSet('mergeDeleteIds', []);
+    }
+
+    public function test_merge_requires_at_least_one_record_to_delete_and_one_to_keep(): void
+    {
+        $this->actingAs($this->actingUser());
+
+        $a = Ram::create(['nombre' => '4 Gb']);
+
+        Livewire::test(Inventario::class)
+            ->call('setTab', 'rams')
+            ->call('openMerge')
+            ->set('mergeKeepId', $a->id)
+            ->call('confirmMerge')
+            ->assertHasErrors(['mergeDeleteIds']);
+
+        Livewire::test(Inventario::class)
+            ->call('setTab', 'rams')
+            ->call('openMerge')
+            ->set('mergeDeleteIds', [$a->id])
+            ->call('confirmMerge')
+            ->assertHasErrors(['mergeKeepId']);
+
+        $this->assertNotNull(Ram::find($a->id));
+    }
+
+    public function test_a_failed_multi_merge_changes_nothing(): void
+    {
+        $this->actingAs($this->actingUser());
+
+        $keep = Ram::create(['nombre' => '16.00 Gb']);
+        $dup = Ram::create(['nombre' => '16 Gb']);
+        $asset = $this->nuevoAsset(['ram_id' => $dup->id]);
+
+        // Un id inexistente entre los marcados invalida toda la fusión.
+        Livewire::test(Inventario::class)
+            ->call('setTab', 'rams')
+            ->call('openMerge')
+            ->set('mergeDeleteIds', [$dup->id, 999999])
+            ->set('mergeKeepId', $keep->id)
+            ->call('confirmMerge')
+            ->assertHasErrors();
+
+        $this->assertSame($dup->id, $asset->fresh()->ram_id);
+        $this->assertNotNull(Ram::find($dup->id));
+    }
+
+    public function test_the_merge_modal_lists_every_record_with_delete_and_keep_controls(): void
+    {
+        $this->actingAs($this->actingUser());
+
+        Ram::create(['nombre' => '16.00 Gb']);
+        Ram::create(['nombre' => '16 Gb']);
+
+        Livewire::test(Inventario::class)
+            ->call('setTab', 'rams')
+            ->call('openMerge')
+            ->assertSee('todos los duplicados')
+            ->assertSee('16.00 Gb')
+            ->assertSee('16 Gb')
+            ->assertSee('Marcar los visibles');
+    }
+
+
     public function test_merging_a_record_into_itself_is_rejected(): void
     {
         $this->actingAs($this->actingUser());
@@ -314,10 +447,10 @@ class InventarioMergeTest extends TestCase
 
         Livewire::test(Inventario::class)
             ->call('openMerge')
-            ->set('mergeDeleteId', $tipoEquipo->id)
             ->set('mergeKeepId', $tipoEquipo->id)
+            ->set('mergeDeleteIds', [$tipoEquipo->id])
             ->call('confirmMerge')
-            ->assertHasErrors(['mergeDeleteId']);
+            ->assertHasErrors(['mergeDeleteIds.0']);
 
         $this->assertDatabaseHas('tipos_equipo', ['id' => $tipoEquipo->id]);
     }

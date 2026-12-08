@@ -9,7 +9,7 @@ return [
         'Da clic en "Nuevo" o en "Editar" sobre un registro existente.',
         'Completa el formulario — varía según la pestaña, ver el detalle de cada campo más abajo — y guarda.',
         'Usa "Desactivar" en vez de borrar cuando un valor ya no se debe seguir usando, para no romper los Activos que ya lo referencian.',
-        'Usa "Fusionar duplicados" cuando detectes que el mismo valor quedó capturado dos veces. No está disponible en Periodicidad de Mantenimiento ni en Stock Mínimo: ahí no pueden existir duplicados por diseño (solo puede haber una regla por tipo de equipo, o por tipo de equipo + ubicación).',
+        'Usa "Fusionar duplicados" cuando detectes que el mismo valor quedó capturado varias veces: en la lista marca con la casilla todos los duplicados que quieres eliminar (puedes marcar varios a la vez, y filtrar la lista escribiendo) y elige con el botón de opción el único registro que se conserva; todo lo que usaba los duplicados pasa a ese registro. No está disponible en Periodicidad de Mantenimiento ni en Stock Mínimo: ahí no pueden existir duplicados por diseño (solo puede haber una regla por tipo de equipo, o por tipo de equipo + ubicación).',
         'Usa "Exportar a Excel" en cualquier momento para descargar el catálogo de la pestaña activa.',
     ],
     'campos' => [

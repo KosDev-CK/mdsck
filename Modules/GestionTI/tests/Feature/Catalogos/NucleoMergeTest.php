@@ -67,7 +67,7 @@ class NucleoMergeTest extends TestCase
 
         Livewire::test(Nucleo::class)
             ->call('openMerge')
-            ->set('mergeDeleteId', $duplicate->id)
+            ->set('mergeDeleteIds', [$duplicate->id])
             ->set('mergeKeepId', $keep->id)
             ->call('confirmMerge')
             ->assertHasNoErrors();
@@ -87,10 +87,10 @@ class NucleoMergeTest extends TestCase
 
         Livewire::test(Nucleo::class)
             ->call('openMerge')
-            ->set('mergeDeleteId', $empresa->id)
             ->set('mergeKeepId', $empresa->id)
+            ->set('mergeDeleteIds', [$empresa->id])
             ->call('confirmMerge')
-            ->assertHasErrors(['mergeDeleteId']);
+            ->assertHasErrors(['mergeDeleteIds.0']);
 
         $this->assertDatabaseHas('empresas', ['id' => $empresa->id]);
     }
