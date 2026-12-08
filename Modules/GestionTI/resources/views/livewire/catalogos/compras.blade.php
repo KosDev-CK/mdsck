@@ -274,39 +274,7 @@
     </x-ui.modal>
 
     @if (array_key_exists('mergeReferences', $config))
-        @php
-            $mergeDeleteLabel = $mergeDeleteId ? $this->mergeOptionLabel($config['model']::find($mergeDeleteId)) : '(sin seleccionar)';
-            $mergeKeepLabel = $mergeKeepId ? $this->mergeOptionLabel($config['model']::find($mergeKeepId)) : '(sin seleccionar)';
-            $mergeConfirmMessage = "¿Fusionar duplicados? Se eliminará permanentemente \"{$mergeDeleteLabel}\" y todas sus referencias se repuntarán hacia \"{$mergeKeepLabel}\". Esta acción no se puede deshacer.";
-        @endphp
-        <x-ui.modal model="showMergeModal" title="Fusionar duplicados — {{ $config['label'] }}">
-            <form wire:submit="confirmMerge" class="space-y-4">
-                <x-ui.select label="Registro a eliminar" name="mergeDeleteId" wire:model.live="mergeDeleteId">
-                    <option value="">Selecciona un registro</option>
-                    @foreach ($mergeOptions as $option)
-                        <option value="{{ $option->id }}">{{ $this->mergeOptionLabel($option) }}</option>
-                    @endforeach
-                </x-ui.select>
-
-                <x-ui.select label="Registro que se conserva" name="mergeKeepId" wire:model.live="mergeKeepId">
-                    <option value="">Selecciona un registro</option>
-                    @foreach ($mergeOptions as $option)
-                        <option value="{{ $option->id }}">{{ $this->mergeOptionLabel($option) }}</option>
-                    @endforeach
-                </x-ui.select>
-
-                <x-ui.alert variant="warning">
-                    Esta acción elimina permanentemente el registro "a eliminar" y repunta todas sus referencias hacia el registro que se conserva. No se puede deshacer.
-                </x-ui.alert>
-
-                <div class="flex justify-end gap-2">
-                    <x-ui.button type="button" variant="secondary" wire:click="cancelMerge">Cancelar</x-ui.button>
-                    <x-ui.button type="submit" variant="danger" wire:confirm="{{ $mergeConfirmMessage }}">
-                        Fusionar
-                    </x-ui.button>
-                </div>
-            </form>
-        </x-ui.modal>
+        @include('gestionti::livewire.catalogos.partials.merge-modal')
     @endif
 
     <x-ui.help-modal titulo="Catálogos de Compras" :pdf-url="route('gestionti.ayuda.pdf', 'catalogos-compras')">

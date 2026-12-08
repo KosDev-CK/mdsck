@@ -855,7 +855,7 @@ class ComprasTest extends TestCase
 
         Livewire::test(Compras::class)
             ->call('setTab', 'articulos_solicitud')
-            ->set('mergeDeleteId', $duplicado->id)
+            ->set('mergeDeleteIds', [$duplicado->id])
             ->set('mergeKeepId', $conservado->id)
             ->call('confirmMerge')
             ->assertHasNoErrors();
