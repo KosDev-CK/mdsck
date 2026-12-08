@@ -224,6 +224,21 @@ class ImportarHistoricoCommandTest extends TestCase
         $this->assertTrue(Empleado::where('numero_empleado', '1006')->exists());
         $this->assertFalse(Asset::where('numero_serie', 'SN-SIN-TIPO')->exists());
 
+        // Procesador / RAM / almacenamiento / SO son FKs a sus catálogos (ya no texto
+        // dentro de `especificaciones`) — fusionar o renombrar un valor llega a todos.
+        $primero = Asset::where('numero_serie', 'SN001')->firstOrFail();
+        $this->assertSame('i5', $primero->procesador?->nombre);
+        $this->assertSame('8Gb', $primero->ram?->nombre);
+        $this->assertSame('256Gb SSD', $primero->almacenamiento?->nombre);
+        $this->assertSame('W10', $primero->sistemaOperativo?->nombre);
+        $this->assertArrayNotHasKey('procesador', $primero->especificaciones ?? []);
+        $this->assertArrayNotHasKey('sistema_operativo', $primero->especificaciones ?? []);
+        // Lo demás de la ficha sigue en el JSON.
+        $this->assertSame('HOST001', $primero->especificaciones['hostname']);
+
+        // Fila sin procesador/RAM/disco: FK nula, sin crear valores vacíos en el catálogo.
+        $this->assertNull(Asset::where('numero_serie', 'SN003')->firstOrFail()->procesador_id);
+
         $this->assertFileExists($reportPath);
     }
 

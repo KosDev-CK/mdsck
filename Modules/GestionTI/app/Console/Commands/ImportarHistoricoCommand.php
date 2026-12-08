@@ -14,12 +14,15 @@ use Modules\GestionTI\Models\EbsRequisition;
 use Modules\GestionTI\Models\Empleado;
 use Modules\GestionTI\Models\Empresa;
 use Modules\GestionTI\Models\EstatusActivo;
+use Modules\GestionTI\Models\Almacenamiento;
 use Modules\GestionTI\Models\Licencia;
 use Modules\GestionTI\Models\Marca;
 use Modules\GestionTI\Models\Modelo;
+use Modules\GestionTI\Models\Procesador;
 use Modules\GestionTI\Models\Propiedad;
 use Modules\GestionTI\Models\Proveedor;
 use Modules\GestionTI\Models\Puesto;
+use Modules\GestionTI\Models\Ram;
 use Modules\GestionTI\Models\SistemaOperativo;
 use Modules\GestionTI\Models\TipoEquipo;
 use Modules\GestionTI\Models\Ubicacion;
@@ -280,6 +283,12 @@ class ImportarHistoricoCommand extends Command
 
     private array $sistemaOperativoCache = [];
 
+    private array $procesadorCache = [];
+
+    private array $ramCache = [];
+
+    private array $almacenamientoCache = [];
+
     private array $licenciaCache = [];
 
     private array $propiedadCache = [];
@@ -470,6 +479,9 @@ class ImportarHistoricoCommand extends Command
                 'marcas' => 0,
                 'modelos' => 0,
                 'sistemas_operativos' => 0,
+                'procesadores' => 0,
+                'rams' => 0,
+                'almacenamientos' => 0,
                 'licencias' => 0,
                 'propiedades' => 0,
                 'proveedores' => 0,
@@ -511,6 +523,9 @@ class ImportarHistoricoCommand extends Command
         $this->marcaCache = [];
         $this->modeloCache = [];
         $this->sistemaOperativoCache = [];
+        $this->procesadorCache = [];
+        $this->ramCache = [];
+        $this->almacenamientoCache = [];
         $this->licenciaCache = [];
         $this->propiedadCache = [];
         $this->proveedorCache = [];
@@ -655,6 +670,9 @@ class ImportarHistoricoCommand extends Command
         $this->unidadNegocioCache = UnidadNegocio::query()->pluck('id', 'nombre')->all();
         $this->marcaCache = Marca::query()->pluck('id', 'nombre')->all();
         $this->sistemaOperativoCache = SistemaOperativo::query()->pluck('id', 'nombre')->all();
+        $this->procesadorCache = Procesador::query()->pluck('id', 'nombre')->all();
+        $this->ramCache = Ram::query()->pluck('id', 'nombre')->all();
+        $this->almacenamientoCache = Almacenamiento::query()->pluck('id', 'nombre')->all();
         $this->licenciaCache = Licencia::query()->pluck('id', 'nombre')->all();
         $this->propiedadCache = Propiedad::query()->pluck('id', 'nombre')->all();
         $this->validadorCache = Validador::query()->pluck('id', 'nombre')->all();
@@ -934,6 +952,9 @@ class ImportarHistoricoCommand extends Command
         $marcaId = $this->resolveSimpleCatalog(Marca::class, $get(self::COL_MARCA), $this->marcaCache, 'marcas');
         $modeloId = $this->resolveModelo($marcaId, $get(self::COL_MODELO), $row, $numeroEmpleado);
         $sistemaOperativoId = $this->resolveSimpleCatalog(SistemaOperativo::class, $get(self::COL_SO), $this->sistemaOperativoCache, 'sistemas_operativos');
+        $procesadorId = $this->resolveSimpleCatalog(Procesador::class, $get(self::COL_PROCESADOR), $this->procesadorCache, 'procesadores');
+        $ramId = $this->resolveSimpleCatalog(Ram::class, $get(self::COL_RAM), $this->ramCache, 'rams');
+        $almacenamientoId = $this->resolveSimpleCatalog(Almacenamiento::class, $get(self::COL_DISCO_DURO), $this->almacenamientoCache, 'almacenamientos');
         $licencia1Id = $this->resolveSimpleCatalog(Licencia::class, $get(self::COL_LICENCIA_1), $this->licenciaCache, 'licencias');
         $licencia2Id = $this->resolveSimpleCatalog(Licencia::class, $get(self::COL_LICENCIA_2), $this->licenciaCache, 'licencias');
         $propiedadId = $this->resolveSimpleCatalog(Propiedad::class, $get(self::COL_PROPIEDAD), $this->propiedadCache, 'propiedades');
@@ -946,17 +967,7 @@ class ImportarHistoricoCommand extends Command
             'hostname' => $this->nullableString($get(self::COL_HOSTNAME)),
             'mac_wifi' => $this->nullableString($get(self::COL_WIFI)),
             'mac_ethernet' => $this->nullableString($get(self::COL_ETHERNET)),
-            'procesador' => $this->nullableString($get(self::COL_PROCESADOR)),
             'generacion' => $this->nullableString($get(self::COL_GENERACION)),
-            'disco_duro' => $this->nullableString($get(self::COL_DISCO_DURO)),
-            'ram' => $this->nullableString($get(self::COL_RAM)),
-            // El esquema de Asset (Fase 2, ya cerrado) no tiene columna
-            // `sistema_operativo_id` — el catálogo SistemaOperativo igual se
-            // crea/reutiliza (paso 2 de la migración) para que quede poblado,
-            // pero aquí solo se conserva el texto crudo; una futura Fase 3 que
-            // agregue la FK real puede reconciliarla contra el catálogo ya
-            // sembrado. Ver docs/gestionti-progreso.md.
-            'sistema_operativo' => $this->nullableString($get(self::COL_SO)),
         ];
 
         $costoRaw = $get(self::COL_COSTO);
@@ -982,6 +993,10 @@ class ImportarHistoricoCommand extends Command
             'tipo_equipo_id' => $tipoEquipoId,
             'marca_id' => $marcaId,
             'modelo_id' => $modeloId,
+            'procesador_id' => $procesadorId,
+            'ram_id' => $ramId,
+            'almacenamiento_id' => $almacenamientoId,
+            'sistema_operativo_id' => $sistemaOperativoId,
             'numero_serie' => $serieRaw,
             'especificaciones' => $especificaciones,
             'costo_adquisicion' => $costo,
@@ -1294,23 +1309,26 @@ class ImportarHistoricoCommand extends Command
         $marcaId = $this->resolveSimpleCatalog(Marca::class, $get('marca'), $this->marcaCache, 'marcas');
         $modeloId = $this->resolveModelo($marcaId, $get('modelo'), $row, $sheetName);
 
-        $this->resolveSimpleCatalog(SistemaOperativo::class, $get('so'), $this->sistemaOperativoCache, 'sistemas_operativos');
+        $sistemaOperativoId = $this->resolveSimpleCatalog(SistemaOperativo::class, $get('so'), $this->sistemaOperativoCache, 'sistemas_operativos');
+        $procesadorId = $this->resolveSimpleCatalog(Procesador::class, $get('proc'), $this->procesadorCache, 'procesadores');
+        $ramId = $this->resolveSimpleCatalog(Ram::class, $get('ram'), $this->ramCache, 'rams');
+        $almacenamientoId = $this->resolveSimpleCatalog(Almacenamiento::class, $get('disco'), $this->almacenamientoCache, 'almacenamientos');
 
         $asset = Asset::create([
             'codigo' => Asset::generateCodigo(new TipoEquipo(['nombre' => $tipoNombre])),
             'tipo_equipo_id' => $tipoEquipoId,
             'marca_id' => $marcaId,
             'modelo_id' => $modeloId,
+            'procesador_id' => $procesadorId,
+            'ram_id' => $ramId,
+            'almacenamiento_id' => $almacenamientoId,
+            'sistema_operativo_id' => $sistemaOperativoId,
             'numero_serie' => $this->nullableString($get('serie')),
             'especificaciones' => [
                 'hostname' => $this->nullableString($get('host')),
                 'mac_wifi' => $this->nullableString($get('wifi')),
                 'mac_ethernet' => $this->nullableString($get('eth')),
-                'procesador' => $this->nullableString($get('proc')),
                 'generacion' => $this->nullableString($get('gen')),
-                'disco_duro' => $this->nullableString($get('disco')),
-                'ram' => $this->nullableString($get('ram')),
-                'sistema_operativo' => $this->nullableString($get('so')),
                 'observaciones_stock' => $this->nullableString($get('obs')),
             ],
             'origen_tipo' => 'migracion_historica',

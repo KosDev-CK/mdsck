@@ -47,16 +47,30 @@ class GenerarArticulosDesdeHistoricoCommandTest extends TestCase
         $this->estatus = EstatusActivo::create(['codigo' => 'en_stock', 'nombre' => 'En stock']);
     }
 
-    private function crearAsset(string $codigo, ?array $especificaciones, ?int $articuloId = null): Asset
+    private function fks(?array $specs): array
     {
-        return Asset::create([
+        $specs ??= [];
+
+        return [
+            'procesador_id' => isset($specs['procesador']) ? Procesador::firstOrCreate(['nombre' => $specs['procesador']])->id : null,
+            'ram_id' => isset($specs['ram']) ? Ram::firstOrCreate(['nombre' => $specs['ram']])->id : null,
+            'almacenamiento_id' => isset($specs['disco_duro']) ? Almacenamiento::firstOrCreate(['nombre' => $specs['disco_duro']])->id : null,
+        ];
+    }
+
+    /**
+     * `$specs` usa nombres legibles (procesador/ram/disco_duro) y se traduce a las
+     * FKs reales del Asset (reutilizando el registro del catálogo si ya existe).
+     */
+    private function crearAsset(string $codigo, ?array $specs, ?int $articuloId = null): Asset
+    {
+        return Asset::create($this->fks($specs) + [
             'codigo' => $codigo,
             'tipo_equipo_id' => $this->tipoEquipo->id,
             'marca_id' => $this->marca->id,
             'modelo_id' => $this->modelo->id,
             'origen_tipo' => 'migracion_historica',
             'estatus_id' => $this->estatus->id,
-            'especificaciones' => $especificaciones,
             'articulo_id' => $articuloId,
         ]);
     }
@@ -100,11 +114,11 @@ class GenerarArticulosDesdeHistoricoCommandTest extends TestCase
         // importar si calzan exacto con la combinación "representativa".
         $this->assertSame(3, Asset::where('articulo_id', $articulo->id)->count());
 
-        // El valor representativo se reutiliza vía firstOrCreate — no se
-        // crea un duplicado de catálogo por cada corrida.
-        $this->assertSame(1, Procesador::count());
-        $this->assertSame(1, Ram::count());
-        $this->assertSame(1, Almacenamiento::count());
+        // El Artículo reutiliza los registros de catálogo que ya referencian
+        // los Asset (i5/i7, 8GB/16GB...) — el comando no crea catálogo nuevo.
+        $this->assertSame(2, Procesador::count());
+        $this->assertSame(2, Ram::count());
+        $this->assertSame(2, Almacenamiento::count());
     }
 
     public function test_creates_a_separate_articulo_per_distinct_tipo_marca_modelo_combination(): void
@@ -114,14 +128,13 @@ class GenerarArticulosDesdeHistoricoCommandTest extends TestCase
         $otraMarca = Marca::create(['nombre' => 'Dell']);
         $otroModelo = Modelo::create(['nombre' => 'Latitude 5420', 'marca_id' => $otraMarca->id]);
 
-        Asset::create([
+        Asset::create($this->fks(['procesador' => 'i7', 'ram' => '16GB', 'disco_duro' => '512GB']) + [
             'codigo' => 'KOS-LAPTOP-000002',
             'tipo_equipo_id' => $this->tipoEquipo->id,
             'marca_id' => $otraMarca->id,
             'modelo_id' => $otroModelo->id,
             'origen_tipo' => 'migracion_historica',
             'estatus_id' => $this->estatus->id,
-            'especificaciones' => ['procesador' => 'i7', 'ram' => '16GB', 'disco_duro' => '512GB'],
         ]);
 
         Artisan::call('gestionti:generar-articulos-desde-historico');
