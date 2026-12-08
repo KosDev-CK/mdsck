@@ -1446,11 +1446,6 @@ class Recepciones extends Component
                         $tipoEquipo = TipoEquipo::findOrFail($articulo?->tipo_equipo_id ?: $linea['tipo_equipo_id']);
                         $marcaId = $articulo?->marca_id ?: ($linea['marca_id'] ?: null);
                         $modeloId = $articulo?->modelo_id ?: ($linea['modelo_id'] ?: null);
-                        $especificaciones = array_filter([
-                            'procesador' => $articulo?->procesador?->nombre,
-                            'ram' => $articulo?->ram?->nombre,
-                            'almacenamiento' => $articulo?->almacenamiento?->nombre,
-                        ]) ?: null;
 
                         $asset = Asset::create([
                             'codigo' => Asset::generateCodigo($tipoEquipo),
@@ -1458,9 +1453,11 @@ class Recepciones extends Component
                             'tipo_equipo_id' => $tipoEquipo->id,
                             'marca_id' => $marcaId,
                             'modelo_id' => $modeloId,
+                            'procesador_id' => $articulo?->procesador_id,
+                            'ram_id' => $articulo?->ram_id,
+                            'almacenamiento_id' => $articulo?->almacenamiento_id,
                             'numero_serie' => $unidad['numero_serie'],
                             'service_tag' => $unidad['service_tag'] !== '' ? $unidad['service_tag'] : null,
-                            'especificaciones' => $especificaciones,
                             'costo_adquisicion' => $solicitudLinea->precio_unitario_cotizado,
                             'origen_tipo' => 'compra',
                             'vendor_id' => $solicitud->vendor_id,

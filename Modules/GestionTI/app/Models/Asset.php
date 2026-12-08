@@ -9,6 +9,7 @@ class Asset extends Model
 {
     protected $fillable = [
         'codigo', 'tipo_equipo_id', 'marca_id', 'modelo_id',
+        'procesador_id', 'ram_id', 'almacenamiento_id', 'sistema_operativo_id',
         'numero_serie', 'service_tag', 'especificaciones', 'costo_adquisicion',
         'origen_tipo', 'recepcion_linea_id', 'motivo_alta_manual',
         'dado_de_alta_por_id', 'vendor_id', 'fecha_alta_stock',
@@ -117,6 +118,27 @@ class Asset extends Model
     public function modelo()
     {
         return $this->belongsTo(Modelo::class);
+    }
+
+    /** Procesador, RAM, almacenamiento y SO son FKs a catálogos: renombrar/fusionar un valor actualiza todos los activos. */
+    public function procesador()
+    {
+        return $this->belongsTo(Procesador::class);
+    }
+
+    public function ram()
+    {
+        return $this->belongsTo(Ram::class);
+    }
+
+    public function almacenamiento()
+    {
+        return $this->belongsTo(Almacenamiento::class);
+    }
+
+    public function sistemaOperativo()
+    {
+        return $this->belongsTo(SistemaOperativo::class, 'sistema_operativo_id');
     }
 
     /**

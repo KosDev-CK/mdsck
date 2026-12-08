@@ -216,6 +216,8 @@ class RegistroManual extends Component
         DB::transaction(function () {
             $tipoEquipo = TipoEquipo::findOrFail($this->form['tipo_equipo_id']);
             $estatusCodigo = $this->form['destino'] === 'empleado' ? 'asignado' : 'en_stock';
+            // La ficha técnica (procesador/RAM/almacenamiento) se hereda del artículo elegido.
+            $articulo = $this->form['articulo_id'] ? ArticuloSolicitud::find($this->form['articulo_id']) : null;
 
             $asset = Asset::create([
                 'codigo' => Asset::generateCodigo($tipoEquipo),
@@ -223,6 +225,9 @@ class RegistroManual extends Component
                 'tipo_equipo_id' => $this->form['tipo_equipo_id'],
                 'marca_id' => $this->form['marca_id'],
                 'modelo_id' => $this->form['modelo_id'],
+                'procesador_id' => $articulo?->procesador_id,
+                'ram_id' => $articulo?->ram_id,
+                'almacenamiento_id' => $articulo?->almacenamiento_id,
                 'numero_serie' => $this->form['numero_serie'],
                 'service_tag' => $this->form['service_tag'],
                 'especificaciones' => null,

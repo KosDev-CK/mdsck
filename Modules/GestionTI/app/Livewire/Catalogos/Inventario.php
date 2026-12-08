@@ -18,6 +18,9 @@ use Modules\GestionTI\Models\Almacenamiento;
 use Modules\GestionTI\Models\Marca;
 use Modules\GestionTI\Models\Modelo;
 use Modules\GestionTI\Models\PeriodicidadMantenimiento;
+use Modules\GestionTI\Models\Recepcion;
+use Modules\GestionTI\Models\SolicitudSicBorrador;
+use Modules\GestionTI\Models\TipoAvisoDestinatario;
 use Modules\GestionTI\Models\Procesador;
 use Modules\GestionTI\Models\Propiedad;
 use Modules\GestionTI\Models\Ram;
@@ -75,6 +78,7 @@ class Inventario extends Component
                     ['model' => PeriodicidadMantenimiento::class, 'column' => 'tipo_equipo_id'],
                     ['model' => StockMinimo::class, 'column' => 'tipo_equipo_id'],
                     ['model' => Asset::class, 'column' => 'tipo_equipo_id'],
+                    ['model' => SolicitudSicBorrador::class, 'column' => 'tipo_equipo_id'],
                 ],
             ],
             'marcas' => [
@@ -116,6 +120,7 @@ class Inventario extends Component
                 'searchColumns' => ['nombre'],
                 'mergeReferences' => [
                     ['model' => ArticuloSolicitud::class, 'column' => 'procesador_id'],
+                    ['model' => Asset::class, 'column' => 'procesador_id'],
                 ],
             ],
             'rams' => [
@@ -129,6 +134,7 @@ class Inventario extends Component
                 'searchColumns' => ['nombre'],
                 'mergeReferences' => [
                     ['model' => ArticuloSolicitud::class, 'column' => 'ram_id'],
+                    ['model' => Asset::class, 'column' => 'ram_id'],
                 ],
             ],
             'almacenamientos' => [
@@ -142,6 +148,7 @@ class Inventario extends Component
                 'searchColumns' => ['nombre'],
                 'mergeReferences' => [
                     ['model' => ArticuloSolicitud::class, 'column' => 'almacenamiento_id'],
+                    ['model' => Asset::class, 'column' => 'almacenamiento_id'],
                 ],
             ],
             'sistemas_operativos' => [
@@ -153,11 +160,10 @@ class Inventario extends Component
                 ],
                 'orderBy' => 'nombre',
                 'searchColumns' => ['nombre'],
-                // Sin FK real en Asset (ver nota de esquema de Fase 2 — el
-                // valor queda como texto crudo dentro de
-                // `especificaciones->sistema_operativo`) — fusionar solo
-                // elimina el duplicado, sin reasignar nada.
-                'mergeReferences' => [],
+                'mergeReferences' => [
+                    ['model' => Asset::class, 'column' => 'sistema_operativo_id'],
+                    ['model' => AssetAssignment::class, 'column' => 'sistema_operativo_id'],
+                ],
             ],
             'licencias' => [
                 'label' => 'Licencia',
@@ -204,6 +210,8 @@ class Inventario extends Component
                     ['model' => AssetCompliance::class, 'column' => 'validado_por_id'],
                     ['model' => AssetAssignment::class, 'column' => 'responsable_entrega_id'],
                     ['model' => Mantenimiento::class, 'column' => 'realizado_por_id'],
+                    ['model' => Recepcion::class, 'column' => 'recibido_por_id'],
+                    ['model' => TipoAvisoDestinatario::class, 'column' => 'validador_id'],
                 ],
             ],
             'estatus_activo' => [

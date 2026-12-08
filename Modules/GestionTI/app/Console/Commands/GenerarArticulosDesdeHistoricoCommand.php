@@ -6,14 +6,11 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use Modules\GestionTI\Models\Almacenamiento;
 use Modules\GestionTI\Models\ArticuloSolicitud;
 use Modules\GestionTI\Models\Asset;
 use Modules\GestionTI\Models\CategoriaArticulo;
 use Modules\GestionTI\Models\Marca;
 use Modules\GestionTI\Models\Modelo;
-use Modules\GestionTI\Models\Procesador;
-use Modules\GestionTI\Models\Ram;
 use Modules\GestionTI\Models\TipoEquipo;
 
 /**
@@ -29,13 +26,9 @@ use Modules\GestionTI\Models\TipoEquipo;
  * confirmada con el usuario — todo lo que sale de este backfill es equipo de
  * cómputo físico real), usando como ficha técnica "representativa" la
  * combinación (procesador, ram, almacenamiento) MÁS FRECUENTE entre los
- * Asset del grupo (tomada de `especificaciones->disco_duro` para
- * `almacenamiento` — el Asset no tiene columna propia). Desde que
- * `procesador`/`ram`/`almacenamiento` son catálogos reales en
- * `ArticuloSolicitud` (ver docs/gestionti-progreso.md, entrada "Catálogos de
- * Procesador/RAM/Almacenamiento"), el valor representativo se resuelve con
- * `firstOrCreate(['nombre' => $valor])` contra `Procesador`/`Ram`/
- * `Almacenamiento` y se guarda el `_id` resultante. El Artículo es una
+ * Asset del grupo (las FKs `procesador_id`/`ram_id`/`almacenamiento_id` del
+ * propio Asset, que apuntan a los mismos catálogos que usa `ArticuloSolicitud`).
+ * El Artículo es una
  * plantilla, no una copia exacta por unidad: no importa que un Asset
  * individual no calce con la combinación elegida.
  *
@@ -60,7 +53,7 @@ class GenerarArticulosDesdeHistoricoCommand extends Command
             ->whereNotNull('marca_id')
             ->whereNotNull('modelo_id')
             ->whereNull('articulo_id')
-            ->get(['id', 'tipo_equipo_id', 'marca_id', 'modelo_id', 'especificaciones']);
+            ->get(['id', 'tipo_equipo_id', 'marca_id', 'modelo_id', 'procesador_id', 'ram_id', 'almacenamiento_id']);
 
         if ($assets->isEmpty()) {
             $this->info('No hay Assets pendientes de vincular (ya tienen articulo_id, o les falta Tipo/Marca/Modelo).');
@@ -107,7 +100,7 @@ class GenerarArticulosDesdeHistoricoCommand extends Command
                 $nombreMarca = $nombresMarca[$marcaId] ?? 'Marca';
                 $nombreModelo = $nombresModelo[$modeloId] ?? 'Modelo';
 
-                [$procesador, $ram, $almacenamiento] = $this->specsRepresentativos($grupo);
+                [$procesadorId, $ramId, $almacenamientoId] = $this->specsRepresentativos($grupo);
 
                 $articulo = ArticuloSolicitud::firstOrCreate(
                     [
@@ -122,9 +115,9 @@ class GenerarArticulosDesdeHistoricoCommand extends Command
                         'categoria_id' => $categoriaLaptopsDesktopsId,
                         'es_inventariable' => true,
                         'activo' => true,
-                        'procesador_id' => $procesador !== null ? Procesador::firstOrCreate(['nombre' => $procesador])->id : null,
-                        'ram_id' => $ram !== null ? Ram::firstOrCreate(['nombre' => $ram])->id : null,
-                        'almacenamiento_id' => $almacenamiento !== null ? Almacenamiento::firstOrCreate(['nombre' => $almacenamiento])->id : null,
+                        'procesador_id' => $procesadorId,
+                        'ram_id' => $ramId,
+                        'almacenamiento_id' => $almacenamientoId,
                     ]
                 );
 
@@ -163,29 +156,23 @@ class GenerarArticulosDesdeHistoricoCommand extends Command
 
     /**
      * Combinación (procesador, ram, almacenamiento) más frecuente dentro del
-     * grupo, calculada a partir de `Asset->especificaciones` (json). Un
+     * grupo, calculada a partir de las FKs del Asset a esos catálogos. Un
      * empate lo gana la primera combinación encontrada recorriendo el grupo
      * ordenado por id (criterio determinista, confirmado con el usuario).
-     * Los Asset sin `especificaciones`, o con procesador/ram/disco_duro
+     * Los Asset con procesador/ram/almacenamiento
      * todos vacíos, no participan en el conteo.
      *
      * @param  Collection<int, Asset>  $grupo
-     * @return array{0: ?string, 1: ?string, 2: ?string}
+     * @return array{0: ?int, 1: ?int, 2: ?int}
      */
     private function specsRepresentativos(Collection $grupo): array
     {
         $conteos = [];
 
         foreach ($grupo->sortBy('id') as $asset) {
-            $especificaciones = $asset->especificaciones;
-
-            if (! is_array($especificaciones)) {
-                continue;
-            }
-
-            $procesador = $especificaciones['procesador'] ?? null;
-            $ram = $especificaciones['ram'] ?? null;
-            $almacenamiento = $especificaciones['disco_duro'] ?? null;
+            $procesador = $asset->procesador_id;
+            $ram = $asset->ram_id;
+            $almacenamiento = $asset->almacenamiento_id;
 
             if ($procesador === null && $ram === null && $almacenamiento === null) {
                 continue;

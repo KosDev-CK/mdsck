@@ -1869,11 +1869,10 @@ class RecepcionesTest extends TestCase
         $this->assertSame($marca->id, $asset->marca_id);
         $this->assertSame($modelo->id, $asset->modelo_id);
         $this->assertSame($tipoEquipo->id, $asset->tipo_equipo_id);
-        $this->assertSame([
-            'procesador' => 'Core i7',
-            'ram' => '16GB',
-            'almacenamiento' => '512GB SSD',
-        ], $asset->especificaciones);
+        $this->assertSame($procesador->id, $asset->procesador_id);
+        $this->assertSame($ram->id, $asset->ram_id);
+        $this->assertSame($almacenamiento->id, $asset->almacenamiento_id);
+        $this->assertSame('Core i7', $asset->procesador->nombre);
 
         $this->assertDatabaseHas('recepcion_lineas', [
             'asset_id' => $asset->id,
