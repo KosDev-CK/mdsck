@@ -29,6 +29,7 @@ use Modules\GestionTI\Livewire\Inventarios\FichaActivo\Show as FichaActivoShow;
 use Modules\GestionTI\Livewire\Inventarios\Mantenimientos;
 use Modules\GestionTI\Livewire\Inventarios\RegistroManual;
 use Modules\GestionTI\Livewire\Inventarios\Stock as StockScreen;
+use Modules\GestionTI\Livewire\Inventarios\ValidacionActivos;
 use Modules\GestionTI\Livewire\MesaServicio\EbsRequisiciones;
 use Modules\GestionTI\Livewire\MesaServicio\SolicitudesSic;
 use Modules\GestionTI\Livewire\MesaServicio\Tickets;
@@ -116,6 +117,10 @@ Route::middleware(['auth', 'permission:screens.gestionti-asignaciones.manage'])-
 
 Route::middleware(['auth', 'permission:screens.gestionti-stock.manage'])->group(function () {
     Route::get('/stock', StockScreen::class)->name('gestionti.stock.index');
+});
+
+Route::middleware(['auth', 'permission:screens.gestionti-validacion-activos.manage'])->group(function () {
+    Route::get('/validacion-activos', ValidacionActivos::class)->name('gestionti.validacion-activos.index');
 });
 
 Route::middleware(['auth', 'permission:screens.gestionti-registro-manual.manage'])->group(function () {

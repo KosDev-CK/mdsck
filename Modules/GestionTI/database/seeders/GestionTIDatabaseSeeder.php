@@ -233,6 +233,16 @@ class GestionTIDatabaseSeeder extends Seeder
                 'order' => 35,
             ],
             [
+                'slug' => 'gestionti-validacion-activos',
+                'module' => 'GestionTI',
+                'group_label' => 'Inventarios',
+                'name' => 'Validación de Activos',
+                'route_name' => 'gestionti.validacion-activos.index',
+                'permission_name' => 'screens.gestionti-validacion-activos.manage',
+                'icon' => 'check-badge',
+                'order' => 36,
+            ],
+            [
                 'slug' => 'gestionti-tipos-aviso',
                 'module' => 'GestionTI',
                 'group_label' => 'General',

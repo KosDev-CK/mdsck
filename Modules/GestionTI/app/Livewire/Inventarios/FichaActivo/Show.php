@@ -36,6 +36,7 @@ class Show extends Component
     {
         $this->asset = $asset->load([
             'tipoEquipo', 'marca', 'modelo', 'estatus', 'ubicacionActual', 'sicReservada', 'ebsRequisition',
+            'procesador', 'ram', 'almacenamiento', 'tipoDisco', 'sistemaOperativo', 'validadoFisicamentePor',
             'dadoDeAltaPor',
             'recepcionLinea.recepcion.recibidoPor',
             'recepcionLinea.recepcion.solicitudProveedor.ticket.empleado',
