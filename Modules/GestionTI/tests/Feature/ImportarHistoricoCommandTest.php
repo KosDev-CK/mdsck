@@ -262,6 +262,58 @@ class ImportarHistoricoCommandTest extends TestCase
         $this->assertSame(9, Empleado::count());
     }
 
+    public function test_import_deduces_tipo_disco_and_treats_na_values_as_empty(): void
+    {
+        $this->artisan('module:seed', ['module' => 'GestionTI']);
+
+        $conPlaceholders = $this->buildFixtureWorkbook([
+            // SN003: disco "NA", RAM "No aplica", SO "Por validar", procesador "N/A".
+            6 => ['Y' => 'N/A', 'AA' => 'NA', 'AB' => 'No aplica', 'AC' => 'Por validar'],
+        ]);
+        $this->extraFiles[] = $conPlaceholders;
+
+        Artisan::call('gestionti:importar-historico', ['--path' => $conPlaceholders, '--report' => $this->reportPath('placeholders')]);
+
+        // "256Gb SSD" dice el tipo → SSD.
+        $this->assertSame('SSD', Asset::where('numero_serie', 'SN001')->firstOrFail()->tipoDisco?->nombre);
+
+        // Los rellenos no son un valor: ni en el activo ni como registro del catálogo.
+        $sn003 = Asset::where('numero_serie', 'SN003')->firstOrFail();
+        $this->assertNull($sn003->procesador_id);
+        $this->assertNull($sn003->almacenamiento_id);
+        $this->assertNull($sn003->ram_id);
+        $this->assertNull($sn003->sistema_operativo_id);
+        $this->assertNull($sn003->tipo_disco_id);
+
+        foreach (['procesadores', 'rams', 'almacenamientos', 'sistemas_operativos'] as $tabla) {
+            foreach (['N/A', 'NA', 'No aplica', 'Por validar'] as $relleno) {
+                $this->assertDatabaseMissing($tabla, ['nombre' => $relleno]);
+            }
+        }
+    }
+
+    public function test_reimport_does_not_overwrite_a_tipo_disco_assigned_by_hand_when_the_text_has_no_type(): void
+    {
+        $this->artisan('module:seed', ['module' => 'GestionTI']);
+
+        $sinTipo = $this->buildFixtureWorkbook([6 => ['AA' => '500 Gb']]);
+        $this->extraFiles[] = $sinTipo;
+
+        Artisan::call('gestionti:importar-historico', ['--path' => $sinTipo, '--report' => $this->reportPath('a')]);
+
+        $asset = Asset::where('numero_serie', 'SN003')->firstOrFail();
+        $this->assertNull($asset->tipo_disco_id, '"500 Gb" no dice el tipo: no se adivina.');
+
+        // Se asigna al validar el equipo…
+        $mecanico = \Modules\GestionTI\Models\TipoDisco::where('nombre', 'Mecánico (HDD)')->firstOrFail();
+        $asset->update(['tipo_disco_id' => $mecanico->id]);
+
+        // …y una reimportación del mismo Excel no lo pisa.
+        Artisan::call('gestionti:importar-historico', ['--path' => $sinTipo, '--report' => $this->reportPath('b')]);
+
+        $this->assertSame($mecanico->id, $asset->fresh()->tipo_disco_id);
+    }
+
     public function test_changed_employee_closes_previous_assignment_and_opens_a_new_one(): void
     {
         $this->artisan('module:seed', ['module' => 'GestionTI']);

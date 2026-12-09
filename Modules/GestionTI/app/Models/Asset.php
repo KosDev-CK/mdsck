@@ -9,7 +9,7 @@ class Asset extends Model
 {
     protected $fillable = [
         'codigo', 'tipo_equipo_id', 'marca_id', 'modelo_id',
-        'procesador_id', 'ram_id', 'almacenamiento_id', 'sistema_operativo_id',
+        'procesador_id', 'ram_id', 'almacenamiento_id', 'tipo_disco_id', 'sistema_operativo_id',
         'numero_serie', 'service_tag', 'especificaciones', 'costo_adquisicion',
         'origen_tipo', 'recepcion_linea_id', 'motivo_alta_manual',
         'dado_de_alta_por_id', 'vendor_id', 'fecha_alta_stock',
@@ -134,6 +134,11 @@ class Asset extends Model
     public function almacenamiento()
     {
         return $this->belongsTo(Almacenamiento::class);
+    }
+
+    public function tipoDisco()
+    {
+        return $this->belongsTo(TipoDisco::class, 'tipo_disco_id');
     }
 
     public function sistemaOperativo()

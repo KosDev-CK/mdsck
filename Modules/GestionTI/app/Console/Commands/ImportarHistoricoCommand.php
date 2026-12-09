@@ -24,10 +24,12 @@ use Modules\GestionTI\Models\Proveedor;
 use Modules\GestionTI\Models\Puesto;
 use Modules\GestionTI\Models\Ram;
 use Modules\GestionTI\Models\SistemaOperativo;
+use Modules\GestionTI\Models\TipoDisco;
 use Modules\GestionTI\Models\TipoEquipo;
 use Modules\GestionTI\Models\Ubicacion;
 use Modules\GestionTI\Models\UnidadNegocio;
 use Modules\GestionTI\Models\Validador;
+use Modules\GestionTI\Support\EspecificacionVacia;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\IOFactory;
@@ -289,6 +291,8 @@ class ImportarHistoricoCommand extends Command
 
     private array $almacenamientoCache = [];
 
+    private array $tipoDiscoCache = [];
+
     private array $licenciaCache = [];
 
     private array $propiedadCache = [];
@@ -482,6 +486,7 @@ class ImportarHistoricoCommand extends Command
                 'procesadores' => 0,
                 'rams' => 0,
                 'almacenamientos' => 0,
+                'tipos_disco' => 0,
                 'licencias' => 0,
                 'propiedades' => 0,
                 'proveedores' => 0,
@@ -526,6 +531,7 @@ class ImportarHistoricoCommand extends Command
         $this->procesadorCache = [];
         $this->ramCache = [];
         $this->almacenamientoCache = [];
+        $this->tipoDiscoCache = [];
         $this->licenciaCache = [];
         $this->propiedadCache = [];
         $this->proveedorCache = [];
@@ -673,6 +679,7 @@ class ImportarHistoricoCommand extends Command
         $this->procesadorCache = Procesador::query()->pluck('id', 'nombre')->all();
         $this->ramCache = Ram::query()->pluck('id', 'nombre')->all();
         $this->almacenamientoCache = Almacenamiento::query()->pluck('id', 'nombre')->all();
+        $this->tipoDiscoCache = TipoDisco::query()->pluck('id', 'nombre')->all();
         $this->licenciaCache = Licencia::query()->pluck('id', 'nombre')->all();
         $this->propiedadCache = Propiedad::query()->pluck('id', 'nombre')->all();
         $this->validadorCache = Validador::query()->pluck('id', 'nombre')->all();
@@ -951,10 +958,11 @@ class ImportarHistoricoCommand extends Command
 
         $marcaId = $this->resolveSimpleCatalog(Marca::class, $get(self::COL_MARCA), $this->marcaCache, 'marcas');
         $modeloId = $this->resolveModelo($marcaId, $get(self::COL_MODELO), $row, $numeroEmpleado);
-        $sistemaOperativoId = $this->resolveSimpleCatalog(SistemaOperativo::class, $get(self::COL_SO), $this->sistemaOperativoCache, 'sistemas_operativos');
-        $procesadorId = $this->resolveSimpleCatalog(Procesador::class, $get(self::COL_PROCESADOR), $this->procesadorCache, 'procesadores');
-        $ramId = $this->resolveSimpleCatalog(Ram::class, $get(self::COL_RAM), $this->ramCache, 'rams');
-        $almacenamientoId = $this->resolveSimpleCatalog(Almacenamiento::class, $get(self::COL_DISCO_DURO), $this->almacenamientoCache, 'almacenamientos');
+        $sistemaOperativoId = $this->resolveSimpleCatalog(SistemaOperativo::class, $this->spec($get(self::COL_SO)), $this->sistemaOperativoCache, 'sistemas_operativos');
+        $procesadorId = $this->resolveSimpleCatalog(Procesador::class, $this->spec($get(self::COL_PROCESADOR)), $this->procesadorCache, 'procesadores');
+        $ramId = $this->resolveSimpleCatalog(Ram::class, $this->spec($get(self::COL_RAM)), $this->ramCache, 'rams');
+        $almacenamientoId = $this->resolveSimpleCatalog(Almacenamiento::class, $this->spec($get(self::COL_DISCO_DURO)), $this->almacenamientoCache, 'almacenamientos');
+        $tipoDiscoId = $this->resolveTipoDisco($get(self::COL_DISCO_DURO));
         $licencia1Id = $this->resolveSimpleCatalog(Licencia::class, $get(self::COL_LICENCIA_1), $this->licenciaCache, 'licencias');
         $licencia2Id = $this->resolveSimpleCatalog(Licencia::class, $get(self::COL_LICENCIA_2), $this->licenciaCache, 'licencias');
         $propiedadId = $this->resolveSimpleCatalog(Propiedad::class, $get(self::COL_PROPIEDAD), $this->propiedadCache, 'propiedades');
@@ -1007,6 +1015,12 @@ class ImportarHistoricoCommand extends Command
             'propiedad_id' => $propiedadId,
             'nota_adquisicion_original' => $notaRaw,
         ];
+
+        // El tipo de disco solo se escribe cuando el texto lo dice ("256 Gb SSD"): si viene
+        // vacío NO se pisa lo que ya se haya asignado al validar el equipo.
+        if ($tipoDiscoId !== null) {
+            $atributos['tipo_disco_id'] = $tipoDiscoId;
+        }
 
         $compliance = [
             'crowdstrike' => $this->parseTriStateBool($get(self::COL_CROWDSTRIKE)),
@@ -1309,10 +1323,11 @@ class ImportarHistoricoCommand extends Command
         $marcaId = $this->resolveSimpleCatalog(Marca::class, $get('marca'), $this->marcaCache, 'marcas');
         $modeloId = $this->resolveModelo($marcaId, $get('modelo'), $row, $sheetName);
 
-        $sistemaOperativoId = $this->resolveSimpleCatalog(SistemaOperativo::class, $get('so'), $this->sistemaOperativoCache, 'sistemas_operativos');
-        $procesadorId = $this->resolveSimpleCatalog(Procesador::class, $get('proc'), $this->procesadorCache, 'procesadores');
-        $ramId = $this->resolveSimpleCatalog(Ram::class, $get('ram'), $this->ramCache, 'rams');
-        $almacenamientoId = $this->resolveSimpleCatalog(Almacenamiento::class, $get('disco'), $this->almacenamientoCache, 'almacenamientos');
+        $sistemaOperativoId = $this->resolveSimpleCatalog(SistemaOperativo::class, $this->spec($get('so')), $this->sistemaOperativoCache, 'sistemas_operativos');
+        $procesadorId = $this->resolveSimpleCatalog(Procesador::class, $this->spec($get('proc')), $this->procesadorCache, 'procesadores');
+        $ramId = $this->resolveSimpleCatalog(Ram::class, $this->spec($get('ram')), $this->ramCache, 'rams');
+        $almacenamientoId = $this->resolveSimpleCatalog(Almacenamiento::class, $this->spec($get('disco')), $this->almacenamientoCache, 'almacenamientos');
+        $tipoDiscoId = $this->resolveTipoDisco($get('disco'));
 
         $asset = Asset::create([
             'codigo' => Asset::generateCodigo(new TipoEquipo(['nombre' => $tipoNombre])),
@@ -1322,6 +1337,7 @@ class ImportarHistoricoCommand extends Command
             'procesador_id' => $procesadorId,
             'ram_id' => $ramId,
             'almacenamiento_id' => $almacenamientoId,
+            'tipo_disco_id' => $tipoDiscoId,
             'sistema_operativo_id' => $sistemaOperativoId,
             'numero_serie' => $this->nullableString($get('serie')),
             'especificaciones' => [
@@ -1613,6 +1629,34 @@ class ImportarHistoricoCommand extends Command
                 }
             }
         }
+    }
+
+    /** "N/A", "No aplica", "Por validar"... no son un valor: se tratan como vacío (se asigna al validar). */
+    private function spec(string $raw): string
+    {
+        return EspecificacionVacia::limpiar($raw) ?? '';
+    }
+
+    /** Tipo de disco deducido del texto de capacidad ("256 Gb SSD" → SSD); null si el texto no lo dice. */
+    private function resolveTipoDisco(string $textoDisco): ?int
+    {
+        $nombre = TipoDisco::detectar($textoDisco);
+
+        if ($nombre === null) {
+            return null;
+        }
+
+        if (isset($this->tipoDiscoCache[$nombre])) {
+            return $this->tipoDiscoCache[$nombre];
+        }
+
+        $tipo = TipoDisco::firstOrCreate(['nombre' => $nombre]);
+
+        if ($tipo->wasRecentlyCreated) {
+            $this->summary['catalogos_creados']['tipos_disco']++;
+        }
+
+        return $this->tipoDiscoCache[$nombre] = $tipo->id;
     }
 
     private function resolveSimpleCatalog(string $modelClass, string $raw, array &$cache, string $summaryKey): ?int
