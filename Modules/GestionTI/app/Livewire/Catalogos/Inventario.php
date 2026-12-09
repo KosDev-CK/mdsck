@@ -21,6 +21,7 @@ use Modules\GestionTI\Models\PeriodicidadMantenimiento;
 use Modules\GestionTI\Models\Recepcion;
 use Modules\GestionTI\Models\SolicitudSicBorrador;
 use Modules\GestionTI\Models\TipoAvisoDestinatario;
+use Modules\GestionTI\Models\TipoDisco;
 use Modules\GestionTI\Models\Procesador;
 use Modules\GestionTI\Models\Propiedad;
 use Modules\GestionTI\Models\Ram;
@@ -149,6 +150,19 @@ class Inventario extends Component
                 'mergeReferences' => [
                     ['model' => ArticuloSolicitud::class, 'column' => 'almacenamiento_id'],
                     ['model' => Asset::class, 'column' => 'almacenamiento_id'],
+                ],
+            ],
+            'tipos_disco' => [
+                'label' => 'Tipo de Disco',
+                'model' => TipoDisco::class,
+                'fields' => ['nombre'],
+                'rules' => [
+                    'form.nombre' => 'required|string|max:255',
+                ],
+                'orderBy' => 'nombre',
+                'searchColumns' => ['nombre'],
+                'mergeReferences' => [
+                    ['model' => Asset::class, 'column' => 'tipo_disco_id'],
                 ],
             ],
             'sistemas_operativos' => [

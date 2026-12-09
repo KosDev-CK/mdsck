@@ -5,6 +5,7 @@ namespace Modules\GestionTI\Http\Controllers\Catalogos;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Modules\GestionTI\Models\Almacenamiento;
+use Modules\GestionTI\Models\TipoDisco;
 use Modules\GestionTI\Models\EstatusActivo;
 use Modules\GestionTI\Models\Licencia;
 use Modules\GestionTI\Models\Marca;
@@ -36,6 +37,7 @@ class InventarioExportController extends Controller
         'procesadores' => ['model' => Procesador::class, 'orderBy' => 'nombre', 'searchColumns' => ['nombre']],
         'rams' => ['model' => Ram::class, 'orderBy' => 'nombre', 'searchColumns' => ['nombre']],
         'almacenamientos' => ['model' => Almacenamiento::class, 'orderBy' => 'nombre', 'searchColumns' => ['nombre']],
+        'tipos_disco' => ['model' => TipoDisco::class, 'orderBy' => 'nombre', 'searchColumns' => ['nombre']],
         'sistemas_operativos' => ['model' => SistemaOperativo::class, 'orderBy' => 'nombre', 'searchColumns' => ['nombre']],
         'licencias' => ['model' => Licencia::class, 'orderBy' => 'nombre', 'searchColumns' => ['nombre']],
         'propiedades' => ['model' => Propiedad::class, 'orderBy' => 'nombre', 'searchColumns' => ['nombre']],
