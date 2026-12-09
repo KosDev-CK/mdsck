@@ -114,6 +114,26 @@ class TipoDiscoTest extends TestCase
         $this->assertSame('i7', EspecificacionVacia::limpiar('  i7 '));
     }
 
+    public function test_clave_catalogo_treats_equivalent_spellings_as_the_same_value(): void
+    {
+        $iguales = [
+            ['16.00 Gb', '16 GB', '16Gb', '16.0 gb'],
+            ['256 Gb SSD |500 Gb', '256 Gb SSD | 500 Gb', '256 Gb SSD| 500Gb'],
+            ['W 11', 'W11', 'w11'],
+            ['8.00GB', '8 GB'],
+        ];
+
+        foreach ($iguales as $grupo) {
+            $claves = array_unique(array_map(fn ($t) => \Modules\GestionTI\Support\ClaveCatalogo::de($t), $grupo));
+            $this->assertCount(1, $claves, 'Debían ser equivalentes: '.implode(' / ', $grupo));
+        }
+
+        // Valores distintos no se confunden.
+        $this->assertNotSame(\Modules\GestionTI\Support\ClaveCatalogo::de('8 GB'), \Modules\GestionTI\Support\ClaveCatalogo::de('16 GB'));
+        $this->assertNotSame(\Modules\GestionTI\Support\ClaveCatalogo::de('W8'), \Modules\GestionTI\Support\ClaveCatalogo::de('W8.1'));
+        $this->assertNotSame(\Modules\GestionTI\Support\ClaveCatalogo::de('256 Gb SSD'), \Modules\GestionTI\Support\ClaveCatalogo::de('256 Gb'));
+    }
+
     public function test_the_catalog_tab_lets_you_create_a_tipo_de_disco_and_merge_it(): void
     {
         $this->actingAs($this->actingUser());
