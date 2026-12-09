@@ -3,6 +3,7 @@
 namespace Modules\GestionTI\Console\Commands;
 
 use Illuminate\Console\Command;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Modules\GestionTI\Console\Commands\Support\RowRangeReadFilter;
@@ -454,6 +455,7 @@ class ImportarHistoricoCommand extends Command
             'empleados_actualizados' => 0,
             'assets_creados' => 0,
             'assets_actualizados' => 0,
+            'assets_validados_respetados' => 0,
             'assets_omitidos_portal' => 0,
             'series_repetidas_archivo' => 0,
             'filas_sin_serie' => 0,
@@ -1076,6 +1078,14 @@ class ImportarHistoricoCommand extends Command
 
         if ($existing !== null) {
             $asset = Asset::findOrFail($existing['id']);
+
+            // Lo capturado en el portal al validar físicamente el equipo manda sobre el
+            // Excel histórico: esos 5 campos no se pisan (el resto de la fila sí se actualiza).
+            if ($asset->estaValidadoFisicamente()) {
+                $atributos = Arr::except($atributos, Asset::CAMPOS_FICHA_TECNICA);
+                $this->summary['assets_validados_respetados']++;
+            }
+
             $asset->update($atributos);
             $this->touchedAssetIds[$asset->id] = true;
             $this->summary['assets_actualizados']++;
@@ -2060,6 +2070,7 @@ class ImportarHistoricoCommand extends Command
             ['Activos (Asset) creados', $this->summary['assets_creados']],
             ['Monitores tomados de la hoja "Otros Activos"', $this->summary['monitores_de_otros_activos']],
             ['Activos existentes actualizados (por serie)', $this->summary['assets_actualizados']],
+            ['Activos validados físicamente (ficha técnica respetada)', $this->summary['assets_validados_respetados']],
             ['Series ya en el portal u otro origen (omitidas)', $this->summary['assets_omitidos_portal']],
             ['Series repetidas dentro del archivo (omitidas)', $this->summary['series_repetidas_archivo']],
             ['Filas sin número de serie', $this->summary['filas_sin_serie']],
@@ -2158,6 +2169,7 @@ class ImportarHistoricoCommand extends Command
             ['Activos creados', $this->summary['assets_creados']],
             ['Monitores tomados de "Otros Activos"', $this->summary['monitores_de_otros_activos']],
             ['Activos existentes actualizados', $this->summary['assets_actualizados']],
+            ['Activos validados físicamente (ficha técnica respetada)', $this->summary['assets_validados_respetados']],
             ['Series ya en portal/otro origen (omitidas)', $this->summary['assets_omitidos_portal']],
             ['Series repetidas en archivo (omitidas)', $this->summary['series_repetidas_archivo']],
             ['Filas sin número de serie', $this->summary['filas_sin_serie']],

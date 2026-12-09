@@ -50,6 +50,38 @@
                 <dt class="text-gray-500 dark:text-gray-400">Ubicación actual</dt>
                 <dd class="text-gray-900 dark:text-gray-100">{{ $asset->ubicacionActual?->nombre_conocido ?? $asset->ubicacionActual?->nombre ?? '—' }}</dd>
             </div>
+            <div>
+                <dt class="text-gray-500 dark:text-gray-400">Procesador</dt>
+                <dd class="text-gray-900 dark:text-gray-100">{{ $asset->procesador?->nombre ?? '—' }}@if (! empty($asset->especificaciones['generacion'])) <span class="text-gray-500 dark:text-gray-400">· gen. {{ $asset->especificaciones['generacion'] }}</span>@endif</dd>
+            </div>
+            <div>
+                <dt class="text-gray-500 dark:text-gray-400">RAM</dt>
+                <dd class="text-gray-900 dark:text-gray-100">{{ $asset->ram?->nombre ?? '—' }}</dd>
+            </div>
+            <div>
+                <dt class="text-gray-500 dark:text-gray-400">Almacenamiento / Tipo de disco</dt>
+                <dd class="text-gray-900 dark:text-gray-100">{{ $asset->almacenamiento?->nombre ?? '—' }} / {{ $asset->tipoDisco?->nombre ?? '—' }}</dd>
+            </div>
+            <div>
+                <dt class="text-gray-500 dark:text-gray-400">Sistema operativo</dt>
+                <dd class="text-gray-900 dark:text-gray-100">{{ $asset->sistemaOperativo?->nombre ?? '—' }}</dd>
+            </div>
+            @if (! empty($asset->especificaciones['hostname']))
+                <div>
+                    <dt class="text-gray-500 dark:text-gray-400">Hostname</dt>
+                    <dd class="text-gray-900 dark:text-gray-100">{{ $asset->especificaciones['hostname'] }}</dd>
+                </div>
+            @endif
+            <div>
+                <dt class="text-gray-500 dark:text-gray-400">Validación física de la ficha técnica</dt>
+                <dd class="text-gray-900 dark:text-gray-100">
+                    @if ($asset->validacion_fisica_at)
+                        {{ $asset->validacion_fisica_at->format('d/m/Y') }}@if ($asset->validadoFisicamentePor) · {{ $asset->validadoFisicamentePor->name }}@endif
+                    @else
+                        <span class="text-gray-500 dark:text-gray-400">Sin validar</span>
+                    @endif
+                </dd>
+            </div>
             @if ($asset->estatus?->codigo === 'reservado')
                 <div>
                     <dt class="text-gray-500 dark:text-gray-400">SIC reservada actual</dt>

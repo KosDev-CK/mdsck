@@ -342,6 +342,46 @@ class ImportarHistoricoCommandTest extends TestCase
         $this->assertDatabaseMissing('sistemas_operativos', ['nombre' => 'w10']);
     }
 
+    public function test_reimport_respects_the_technical_sheet_of_assets_validated_physically(): void
+    {
+        $this->artisan('module:seed', ['module' => 'GestionTI']);
+
+        Artisan::call('gestionti:importar-historico', ['--path' => $this->fixturePath, '--report' => $this->reportPath('v1')]);
+
+        // SN001 se valida en el portal con datos distintos a los del Excel; SN003 no se valida.
+        $validado = Asset::where('numero_serie', 'SN001')->firstOrFail();
+        $ramPortal = \Modules\GestionTI\Models\Ram::create(['nombre' => '32 GB']);
+        $validado->update([
+            'ram_id' => $ramPortal->id,
+            'procesador_id' => null,
+            'validacion_fisica_at' => now(),
+        ]);
+        $sinValidar = Asset::where('numero_serie', 'SN003')->firstOrFail();
+
+        // El Excel cambia: nueva RAM / procesador / hostname para ambos equipos.
+        $libro = $this->buildFixtureWorkbook([
+            4 => ['AB' => '4 GB', 'Y' => 'i9', 'V' => 'HOST-NUEVO-1'],
+            6 => ['AB' => '4 GB', 'Y' => 'i9', 'V' => 'HOST-NUEVO-3'],
+        ]);
+        $this->extraFiles[] = $libro;
+
+        Artisan::call('gestionti:importar-historico', ['--path' => $libro, '--report' => $this->reportPath('v2')]);
+
+        $validado->refresh();
+        $sinValidar->refresh();
+
+        // Validado: la ficha técnica capturada en el portal NO se pisa…
+        $this->assertSame($ramPortal->id, $validado->ram_id);
+        $this->assertNull($validado->procesador_id);
+        // …pero el resto de la fila (hostname) sí se actualiza.
+        $this->assertSame('HOST-NUEVO-1', $validado->especificaciones['hostname']);
+
+        // Sin validar: se actualiza como siempre desde el Excel.
+        $this->assertSame('4 GB', $sinValidar->ram?->nombre);
+        $this->assertSame('i9', $sinValidar->procesador?->nombre);
+        $this->assertSame('HOST-NUEVO-3', $sinValidar->especificaciones['hostname']);
+    }
+
     public function test_changed_employee_closes_previous_assignment_and_opens_a_new_one(): void
     {
         $this->artisan('module:seed', ['module' => 'GestionTI']);

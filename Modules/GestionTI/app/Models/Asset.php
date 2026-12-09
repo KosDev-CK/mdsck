@@ -17,12 +17,27 @@ class Asset extends Model
         'sic_reservada_id', 'ebs_requisition_id', 'ebs_requisition_line_id',
         'proyecto_presupuesto_id', 'estatus_id',
         'propiedad_id', 'invoice_id', 'nota_adquisicion_original', 'articulo_id',
+        'validacion_fisica_at', 'validacion_fisica_por_user_id',
     ];
 
     protected $casts = [
         'especificaciones' => 'array',
         'costo_adquisicion' => 'decimal:2',
+        'validacion_fisica_at' => 'datetime',
     ];
+
+    /**
+     * Campos de la ficha técnica que se validan físicamente. Mientras el activo
+     * tenga `validacion_fisica_at`, la importación del Excel no los pisa.
+     */
+    public const CAMPOS_FICHA_TECNICA = [
+        'procesador_id', 'ram_id', 'almacenamiento_id', 'tipo_disco_id', 'sistema_operativo_id',
+    ];
+
+    public function estaValidadoFisicamente(): bool
+    {
+        return $this->validacion_fisica_at !== null;
+    }
 
     /**
      * Slugs curados para los tipos canónicos conocidos (mismos 3 valores que
@@ -118,6 +133,12 @@ class Asset extends Model
     public function modelo()
     {
         return $this->belongsTo(Modelo::class);
+    }
+
+    /** Usuario que validó físicamente la ficha técnica del equipo (ver `validacion_fisica_at`). */
+    public function validadoFisicamentePor()
+    {
+        return $this->belongsTo(\App\Models\User::class, 'validacion_fisica_por_user_id');
     }
 
     /** Procesador, RAM, almacenamiento y SO son FKs a catálogos: renombrar/fusionar un valor actualiza todos los activos. */
