@@ -23,6 +23,7 @@ use Modules\GestionTI\Livewire\Inventarios\FichaActivo\Show as FichaActivoShow;
 use Modules\GestionTI\Livewire\Inventarios\Mantenimientos;
 use Modules\GestionTI\Livewire\Inventarios\RegistroManual;
 use Modules\GestionTI\Livewire\Inventarios\Stock;
+use Modules\GestionTI\Livewire\Inventarios\ValidacionActivos;
 use Modules\GestionTI\Livewire\MesaServicio\EbsRequisiciones;
 use Modules\GestionTI\Livewire\MesaServicio\SolicitudesSic;
 use Modules\GestionTI\Livewire\MesaServicio\Tickets;
@@ -61,6 +62,7 @@ class ComponentRegistrationTest extends TestCase
             ['gestionti.stock', Stock::class],
             ['gestionti.registro-manual', RegistroManual::class],
             ['gestionti.mantenimientos', Mantenimientos::class],
+            ['gestionti.validacion-activos', ValidacionActivos::class],
             ['gestionti.ficha-activo.buscar', FichaActivoBuscar::class],
             ['gestionti.ficha-activo.show', FichaActivoShow::class],
             ['gestionti.presupuesto-proyectos.manage', PresupuestoProyectosManage::class],
@@ -77,5 +79,41 @@ class ComponentRegistrationTest extends TestCase
         $resolved = app(ComponentRegistry::class)->getClass($name);
 
         $this->assertSame($expectedClass, $resolved);
+    }
+
+    /**
+     * Red de seguridad: toda pantalla Livewire nueva del módulo debe quedar registrada
+     * en `GestionTIServiceProvider`. Si se olvida, la página carga pero CUALQUIER botón
+     * responde "This page has expired" (el bug que ya mordió a FormBuilder y a
+     * "Validación de Activos"), y `Livewire::test()` no lo detecta.
+     */
+    public function test_every_livewire_component_of_the_module_is_registered(): void
+    {
+        $registry = app(ComponentRegistry::class);
+        $propiedad = new \ReflectionProperty($registry, 'aliases');
+        $propiedad->setAccessible(true);
+        $registradas = array_values($propiedad->getValue($registry));
+
+        $raiz = module_path('GestionTI', 'app/Livewire');
+        $sinRegistrar = [];
+
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($raiz, \FilesystemIterator::SKIP_DOTS)) as $archivo) {
+            if ($archivo->getExtension() !== 'php') {
+                continue;
+            }
+
+            $relativo = str_replace(['/', '\\', '.php'], ['\\', '\\', ''], substr($archivo->getPathname(), strlen($raiz) + 1));
+            $clase = 'Modules\\GestionTI\\Livewire\\'.$relativo;
+
+            if (! class_exists($clase) || ! is_subclass_of($clase, \Livewire\Component::class) || (new \ReflectionClass($clase))->isAbstract()) {
+                continue;
+            }
+
+            if (! in_array($clase, $registradas, true)) {
+                $sinRegistrar[] = $clase;
+            }
+        }
+
+        $this->assertSame([], $sinRegistrar, 'Componentes Livewire sin registrar en GestionTIServiceProvider: '.implode(', ', $sinRegistrar));
     }
 }

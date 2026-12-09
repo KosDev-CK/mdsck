@@ -29,6 +29,7 @@ use Modules\GestionTI\Livewire\Inventarios\FichaActivo\Show as FichaActivoShow;
 use Modules\GestionTI\Livewire\Inventarios\Mantenimientos;
 use Modules\GestionTI\Livewire\Inventarios\RegistroManual;
 use Modules\GestionTI\Livewire\Inventarios\Stock;
+use Modules\GestionTI\Livewire\Inventarios\ValidacionActivos;
 use Modules\GestionTI\Livewire\MesaServicio\EbsRequisiciones;
 use Modules\GestionTI\Livewire\MesaServicio\SolicitudesSic;
 use Modules\GestionTI\Livewire\MesaServicio\Tickets;
@@ -128,6 +129,7 @@ class GestionTIServiceProvider extends ModuleServiceProvider
         Livewire::component('gestionti.stock', Stock::class);
         Livewire::component('gestionti.registro-manual', RegistroManual::class);
         Livewire::component('gestionti.mantenimientos', Mantenimientos::class);
+        Livewire::component('gestionti.validacion-activos', ValidacionActivos::class);
         Livewire::component('gestionti.ficha-activo.buscar', FichaActivoBuscar::class);
         Livewire::component('gestionti.ficha-activo.show', FichaActivoShow::class);
         Livewire::component('gestionti.presupuesto-proyectos.manage', PresupuestoProyectosManage::class);
