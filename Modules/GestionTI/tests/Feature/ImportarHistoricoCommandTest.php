@@ -314,6 +314,34 @@ class ImportarHistoricoCommandTest extends TestCase
         $this->assertSame($mecanico->id, $asset->fresh()->tipo_disco_id);
     }
 
+    public function test_import_reuses_the_canonical_catalog_value_instead_of_recreating_the_excel_variant(): void
+    {
+        $this->artisan('module:seed', ['module' => 'GestionTI']);
+
+        // Valores canónicos que quedaron tras fusionar duplicados.
+        $ram = \Modules\GestionTI\Models\Ram::create(['nombre' => '8 GB']);
+        $disco = \Modules\GestionTI\Models\Almacenamiento::create(['nombre' => '256 Gb SSD']);
+        $so = \Modules\GestionTI\Models\SistemaOperativo::create(['nombre' => 'W 10']);
+
+        // El Excel (fila SN001) trae las variantes "8Gb", "256Gb SSD" y "W10".
+        $libro = $this->buildFixtureWorkbook([4 => ['AB' => '8.00 Gb', 'AA' => '256Gb SSD', 'AC' => 'w10']]);
+        $this->extraFiles[] = $libro;
+
+        Artisan::call('gestionti:importar-historico', ['--path' => $libro, '--report' => $this->reportPath('clave')]);
+
+        $asset = Asset::where('numero_serie', 'SN001')->firstOrFail();
+        $this->assertSame($ram->id, $asset->ram_id);
+        $this->assertSame($disco->id, $asset->almacenamiento_id);
+        $this->assertSame($so->id, $asset->sistema_operativo_id);
+
+        // No se recreó ninguna de las variantes del Excel.
+        foreach (['8.00 Gb', '8Gb'] as $variante) {
+            $this->assertDatabaseMissing('rams', ['nombre' => $variante]);
+        }
+        $this->assertDatabaseMissing('almacenamientos', ['nombre' => '256Gb SSD']);
+        $this->assertDatabaseMissing('sistemas_operativos', ['nombre' => 'w10']);
+    }
+
     public function test_changed_employee_closes_previous_assignment_and_opens_a_new_one(): void
     {
         $this->artisan('module:seed', ['module' => 'GestionTI']);
