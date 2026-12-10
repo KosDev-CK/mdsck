@@ -196,7 +196,7 @@
                                 />
                             @endif
                             <x-ui.icon-button wire:click="verHistorial({{ $asset->id }})" icon="heroicon-o-clock" title="Historial de cambios y validaciones" />
-                            @if ($asset->validacion_fisica_at)
+                            @if ($asset->validacion_fisica_at && $puedeQuitar)
                                 <x-ui.icon-button wire:click="quitarValidacion({{ $asset->id }})" wire:confirm="¿Quitar la validación física de {{ $asset->codigo }}? La importación del Excel volverá a poder actualizar su ficha técnica." icon="heroicon-o-arrow-uturn-left" title="Quitar validación" />
                             @endif
                         </x-ui.row-actions>

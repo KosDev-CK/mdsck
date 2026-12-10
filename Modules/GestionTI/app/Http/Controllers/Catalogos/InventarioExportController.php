@@ -92,8 +92,8 @@ class InventarioExportController extends Controller
                 $records->map(fn ($r) => [$r->tipoEquipo?->nombre, $r->ubicacion?->nombre, $r->cantidad_minima, $r->activo ? 'Activo' : 'Inactivo']),
             ],
             'validadores' => [
-                ['Nombre', 'Técnico', 'Iniciales', 'Estatus'],
-                $records->map(fn ($r) => [$r->nombre, $r->tecnico?->nombre, $r->iniciales, $r->activo ? 'Activo' : 'Inactivo']),
+                ['Nombre', 'Técnico', 'Iniciales', 'Puede quitar validación', 'Estatus'],
+                $records->map(fn ($r) => [$r->nombre, $r->tecnico?->nombre, $r->iniciales, $r->puede_quitar_validacion ? 'Sí' : 'No', $r->activo ? 'Activo' : 'Inactivo']),
             ],
             default => [
                 ['Nombre', 'Estatus'],

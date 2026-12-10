@@ -520,4 +520,29 @@ class InventarioTest extends TestCase
         $screen = Screen::where('slug', 'gestionti-catalogos-inventario')->first();
         $this->assertNotNull($screen);
     }
+
+    public function test_validador_form_defaults_puede_quitar_validacion_to_false_and_lets_you_grant_it(): void
+    {
+        $this->actingAs($this->actingUser());
+
+        Livewire::test(Inventario::class)
+            ->call('setTab', 'validadores')
+            ->call('create')
+            ->assertSet('form.puede_quitar_validacion', false)
+            ->set('form.nombre', 'Validador Sin Permiso')
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('validadores', ['nombre' => 'Validador Sin Permiso', 'puede_quitar_validacion' => false]);
+
+        Livewire::test(Inventario::class)
+            ->call('setTab', 'validadores')
+            ->call('create')
+            ->set('form.nombre', 'Validador Con Permiso')
+            ->set('form.puede_quitar_validacion', true)
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('validadores', ['nombre' => 'Validador Con Permiso', 'puede_quitar_validacion' => true]);
+    }
 }

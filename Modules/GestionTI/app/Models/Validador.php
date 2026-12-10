@@ -10,10 +10,11 @@ class Validador extends Model
 {
     protected $table = 'validadores';
 
-    protected $fillable = ['nombre', 'activo', 'user_id', 'tecnico_id', 'iniciales', 'lugar_entrega_id'];
+    protected $fillable = ['nombre', 'activo', 'user_id', 'tecnico_id', 'iniciales', 'lugar_entrega_id', 'puede_quitar_validacion'];
 
     protected $casts = [
         'activo' => 'boolean',
+        'puede_quitar_validacion' => 'boolean',
     ];
 
     /**
