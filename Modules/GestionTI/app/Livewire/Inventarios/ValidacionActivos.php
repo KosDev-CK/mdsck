@@ -2,6 +2,7 @@
 
 namespace Modules\GestionTI\Livewire\Inventarios;
 
+use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
 use Livewire\WithPagination;
@@ -14,6 +15,7 @@ use Modules\GestionTI\Models\SistemaOperativo;
 use Modules\GestionTI\Models\TipoDisco;
 use Modules\GestionTI\Models\TipoEquipo;
 use Modules\GestionTI\Models\Ubicacion;
+use Modules\GestionTI\Support\Validacion\RegistradorValidacion;
 
 /**
  * Validación física de la ficha técnica de los activos de cómputo: completar o
@@ -70,6 +72,11 @@ class ValidacionActivos extends Component
     public ?int $editingId = null;
 
     public array $form = [];
+
+    // Modal de historial (bitácora) de un activo.
+    public bool $showHistorial = false;
+
+    public ?int $historialAssetId = null;
 
     public function updatingSearch(): void
     {
@@ -217,34 +224,59 @@ class ValidacionActivos extends Component
         ]);
 
         $asset = $this->computoQuery()->findOrFail($this->editingId);
+        $validar = ! empty($this->form['marcar_validado']);
 
-        $datos = [];
+        $nuevos = [];
 
         foreach (Asset::CAMPOS_FICHA_TECNICA as $campo) {
-            $valor = $this->form[$campo] ?? null;
-            $datos[$campo] = $valor === '' ? null : $valor;
+            $nuevos[$campo] = $this->form[$campo] ?? null;
         }
 
-        if (! empty($this->form['marcar_validado'])) {
-            $datos['validacion_fisica_at'] = now();
-            $datos['validacion_fisica_por_user_id'] = auth()->id();
-        }
-
-        $asset->update($datos);
+        $log = app(RegistradorValidacion::class)->registrar(
+            $asset,
+            $nuevos,
+            $validar ? RegistradorValidacion::ACCION_VALIDACION : RegistradorValidacion::ACCION_CAPTURA,
+            $validar,
+        );
 
         $this->cancelEdit();
-        session()->flash('status', empty($datos['validacion_fisica_at'])
-            ? "Se guardó la ficha técnica de {$asset->codigo} (sin marcarla como validada)."
-            : "Se guardó y validó físicamente {$asset->codigo}.");
+
+        if ($log === null) {
+            session()->flash('status', "Sin cambios en {$asset->codigo}: no se registró nada.");
+
+            return;
+        }
+
+        $cuantos = count($log->cambios ?? []);
+        $detalle = $cuantos > 0 ? "{$cuantos} dato(s) cambiado(s)" : 'sin cambios en los datos';
+
+        session()->flash('status', $validar
+            ? "Se validó físicamente {$asset->codigo} ({$detalle}) y quedó registrado en la bitácora."
+            : "Se guardó la ficha técnica de {$asset->codigo} ({$detalle}) y quedó registrado en la bitácora.");
     }
 
     /** Devuelve el activo a "sin validar": la importación del Excel vuelve a poder actualizar su ficha técnica. */
     public function quitarValidacion(int $id): void
     {
         $asset = $this->computoQuery()->findOrFail($id);
-        $asset->update(['validacion_fisica_at' => null, 'validacion_fisica_por_user_id' => null]);
 
-        session()->flash('status', "Se quitó la validación física de {$asset->codigo}.");
+        app(RegistradorValidacion::class)->registrar($asset, [], RegistradorValidacion::ACCION_QUITAR_VALIDACION);
+
+        session()->flash('status', "Se quitó la validación física de {$asset->codigo} y quedó registrado en la bitácora.");
+    }
+
+    // ---------------------------------------------------------------- historial (bitácora)
+
+    public function verHistorial(int $id): void
+    {
+        $this->historialAssetId = $this->computoQuery()->findOrFail($id)->id;
+        $this->showHistorial = true;
+    }
+
+    public function cerrarHistorial(): void
+    {
+        $this->showHistorial = false;
+        $this->historialAssetId = null;
     }
 
     // ---------------------------------------------------------------- acción por lote
@@ -282,16 +314,33 @@ class ValidacionActivos extends Component
         ]);
 
         $ids = array_map('intval', $this->selected);
+        $registrador = app(RegistradorValidacion::class);
 
-        $objetivo = $this->computoQuery()->whereIn('id', $ids);
-        $omitidos = (clone $objetivo)->whereNotNull('validacion_fisica_at')->count();
-        $actualizados = $objetivo->whereNull('validacion_fisica_at')->update(['tipo_disco_id' => $this->bulkTipoDiscoId]);
+        $omitidos = 0;
+        $sinCambio = 0;
+        $actualizados = 0;
+
+        // Un registro de bitácora por activo (con su antes → después), todos o ninguno.
+        DB::transaction(function () use ($ids, $registrador, &$omitidos, &$sinCambio, &$actualizados) {
+            foreach ($this->computoQuery()->whereIn('id', $ids)->get() as $asset) {
+                if ($asset->estaValidadoFisicamente()) {
+                    $omitidos++;
+
+                    continue;
+                }
+
+                $log = $registrador->registrar($asset, ['tipo_disco_id' => $this->bulkTipoDiscoId], RegistradorValidacion::ACCION_LOTE);
+
+                $log === null ? $sinCambio++ : $actualizados++;
+            }
+        });
 
         $this->selected = [];
         $this->bulkTipoDiscoId = null;
 
-        session()->flash('status', "Tipo de disco asignado a {$actualizados} activo(s)"
-            .($omitidos > 0 ? " ({$omitidos} ya validado(s) físicamente se omitieron)." : '.'));
+        session()->flash('status', "Tipo de disco asignado a {$actualizados} activo(s) y registrado en la bitácora"
+            .($sinCambio > 0 ? "; {$sinCambio} ya lo tenían" : '')
+            .($omitidos > 0 ? "; {$omitidos} ya validado(s) físicamente se omitieron" : '').'.');
     }
 
     public function render()
@@ -299,14 +348,20 @@ class ValidacionActivos extends Component
         $records = $this->filteredQuery()
             ->with([
                 'tipoEquipo', 'marca', 'modelo', 'procesador', 'ram', 'almacenamiento', 'tipoDisco',
-                'sistemaOperativo', 'validadoFisicamentePor',
+                'sistemaOperativo', 'validadoFisicamentePor', 'compliance.validadoPor',
                 'assignments' => fn ($q) => $q->whereNull('fecha_devolucion')->with('empleado'),
             ])
             ->orderBy('codigo')
             ->paginate(25);
 
+        $historialAsset = $this->historialAssetId ? Asset::find($this->historialAssetId) : null;
+
         return view('gestionti::livewire.inventarios.validacion-activos', [
             'records' => $records,
+            'historialAsset' => $historialAsset,
+            'historial' => $historialAsset
+                ? $historialAsset->validationLogs()->limit(100)->get()
+                : collect(),
             'resumen' => $this->resumen(),
             'tipoEquipoOptions' => TipoEquipo::where('activo', true)->whereNotIn('nombre', self::TIPOS_SIN_FICHA)->orderBy('nombre')->get(),
             'ubicacionOptions' => Ubicacion::where('activo', true)->orderBy('nombre')->get(),

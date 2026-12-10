@@ -369,4 +369,243 @@ class ValidacionActivosTest extends TestCase
             ->assertSee('HOST-F1')
             ->assertSee('Técnico de Prueba');
     }
+
+    // ------------------------------------------------------------------ bitácora y "Validado por"
+
+    public function test_a_validation_writes_the_log_with_the_user_and_the_changes_and_updates_fecha_and_validado_por(): void
+    {
+        $usuario = $this->actingUser();
+        $this->actingAs($usuario);
+
+        $asset = $this->completo('G-1');
+        $ramAntes = $asset->ram->nombre;
+        $nueva = Ram::create(['nombre' => '16 GB']);
+        $nvme = TipoDisco::where('nombre', 'NVMe')->firstOrFail();
+
+        Livewire::test(ValidacionActivos::class)
+            ->call('openEdit', $asset->id)
+            ->set('form.ram_id', $nueva->id)
+            ->set('form.tipo_disco_id', $nvme->id)
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $validador = \Modules\GestionTI\Models\Validador::where('user_id', $usuario->id)->firstOrFail();
+        $log = \Modules\GestionTI\Models\AssetValidationLog::where('asset_id', $asset->id)->firstOrFail();
+
+        $this->assertSame($usuario->id, $log->user_id);
+        $this->assertSame('Técnico de Prueba', $log->usuario_nombre);
+        $this->assertSame($validador->id, $log->validador_id);
+        $this->assertSame('validacion', $log->accion);
+        $this->assertTrue($log->validacion_fisica);
+
+        $this->assertCount(2, $log->cambios);
+        $this->assertSame(['campo' => 'RAM', 'antes' => $ramAntes, 'despues' => '16 GB'], $log->cambios['ram_id']);
+        $this->assertSame(['campo' => 'Tipo de disco', 'antes' => 'SSD', 'despues' => 'NVMe'], $log->cambios['tipo_disco_id']);
+
+        // "Fecha de Validación" y "Validado por": el último que actualizó el activo.
+        $compliance = \Modules\GestionTI\Models\AssetCompliance::where('asset_id', $asset->id)->firstOrFail();
+        $this->assertSame(now()->toDateString(), \Illuminate\Support\Carbon::parse($compliance->fecha_validacion)->toDateString());
+        $this->assertSame($validador->id, $compliance->validado_por_id);
+    }
+
+    public function test_the_existing_validador_of_the_user_is_reused_instead_of_creating_another(): void
+    {
+        $usuario = $this->actingUser();
+        $this->actingAs($usuario);
+
+        $existente = \Modules\GestionTI\Models\Validador::create(['nombre' => 'NKSM', 'user_id' => $usuario->id, 'iniciales' => 'NKSM']);
+        $asset = $this->asset('G-2');
+
+        Livewire::test(ValidacionActivos::class)
+            ->call('openEdit', $asset->id)
+            ->set('form.ram_id', Ram::create(['nombre' => '8 GB'])->id)
+            ->call('save');
+
+        $this->assertSame(1, \Modules\GestionTI\Models\Validador::where('user_id', $usuario->id)->count());
+        $this->assertSame($existente->id, \Modules\GestionTI\Models\AssetCompliance::where('asset_id', $asset->id)->value('validado_por_id'));
+        $this->assertSame('NKSM', \Modules\GestionTI\Models\AssetValidationLog::where('asset_id', $asset->id)->value('validador_nombre'));
+    }
+
+    public function test_saving_without_changes_and_without_validating_registers_nothing(): void
+    {
+        $this->actingAs($this->actingUser());
+
+        $asset = $this->completo('G-3');
+
+        Livewire::test(ValidacionActivos::class)
+            ->call('openEdit', $asset->id)
+            ->set('form.marcar_validado', false)
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $this->assertSame(0, \Modules\GestionTI\Models\AssetValidationLog::count());
+        $this->assertSame(0, \Modules\GestionTI\Models\AssetCompliance::where('asset_id', $asset->id)->count());
+    }
+
+    public function test_validating_without_changing_anything_still_registers_the_validation(): void
+    {
+        $usuario = $this->actingUser();
+        $this->actingAs($usuario);
+
+        $asset = $this->completo('G-4');
+
+        Livewire::test(ValidacionActivos::class)
+            ->call('openEdit', $asset->id)
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $log = \Modules\GestionTI\Models\AssetValidationLog::where('asset_id', $asset->id)->firstOrFail();
+        $this->assertNull($log->cambios);
+        $this->assertTrue($log->validacion_fisica);
+        $this->assertTrue($asset->fresh()->estaValidadoFisicamente());
+        $this->assertNotNull(\Modules\GestionTI\Models\AssetCompliance::where('asset_id', $asset->id)->value('validado_por_id'));
+    }
+
+    public function test_capture_without_the_checkbox_is_logged_but_does_not_mark_the_asset_validated(): void
+    {
+        $this->actingAs($this->actingUser());
+
+        $asset = $this->asset('G-5');
+
+        Livewire::test(ValidacionActivos::class)
+            ->call('openEdit', $asset->id)
+            ->set('form.ram_id', Ram::create(['nombre' => '4 GB'])->id)
+            ->set('form.marcar_validado', false)
+            ->call('save');
+
+        $log = \Modules\GestionTI\Models\AssetValidationLog::where('asset_id', $asset->id)->firstOrFail();
+        $this->assertSame('captura', $log->accion);
+        $this->assertFalse($log->validacion_fisica);
+        $this->assertFalse($asset->fresh()->estaValidadoFisicamente());
+        // Aun así es "el último que actualizó el activo".
+        $this->assertNotNull(\Modules\GestionTI\Models\AssetCompliance::where('asset_id', $asset->id)->value('validado_por_id'));
+    }
+
+    public function test_validado_por_always_reflects_the_last_user_who_updated_the_asset(): void
+    {
+        $primero = $this->actingUser();
+        $segundo = User::factory()->create(['is_active' => true, 'name' => 'Segundo Usuario']);
+        $segundo->assignRole('Almacén/TI');
+
+        $asset = $this->asset('G-6');
+
+        $this->actingAs($primero);
+        Livewire::test(ValidacionActivos::class)->call('openEdit', $asset->id)->set('form.ram_id', Ram::create(['nombre' => '8 GB'])->id)->call('save');
+
+        $this->actingAs($segundo);
+        Livewire::test(ValidacionActivos::class)->call('openEdit', $asset->id)->set('form.ram_id', Ram::create(['nombre' => '16 GB'])->id)->call('save');
+
+        $validadorSegundo = \Modules\GestionTI\Models\Validador::where('user_id', $segundo->id)->firstOrFail();
+        $this->assertSame($validadorSegundo->id, \Modules\GestionTI\Models\AssetCompliance::where('asset_id', $asset->id)->value('validado_por_id'));
+        $this->assertSame(2, \Modules\GestionTI\Models\AssetValidationLog::where('asset_id', $asset->id)->count());
+        $this->assertEqualsCanonicalizing(
+            ['Técnico de Prueba', 'Segundo Usuario'],
+            \Modules\GestionTI\Models\AssetValidationLog::where('asset_id', $asset->id)->pluck('usuario_nombre')->all()
+        );
+    }
+
+    public function test_removing_the_validation_is_logged_and_updates_the_last_updater(): void
+    {
+        $usuario = $this->actingUser();
+        $this->actingAs($usuario);
+
+        $asset = $this->completo('G-7', ['validacion_fisica_at' => now(), 'validacion_fisica_por_user_id' => $usuario->id]);
+
+        Livewire::test(ValidacionActivos::class)->call('quitarValidacion', $asset->id);
+
+        $log = \Modules\GestionTI\Models\AssetValidationLog::where('asset_id', $asset->id)->firstOrFail();
+        $this->assertSame('quitar_validacion', $log->accion);
+        $this->assertFalse($asset->fresh()->estaValidadoFisicamente());
+        $this->assertSame($log->validador_id, \Modules\GestionTI\Models\AssetCompliance::where('asset_id', $asset->id)->value('validado_por_id'));
+    }
+
+    public function test_bulk_assignment_writes_one_log_per_changed_asset_and_skips_those_that_already_have_the_value(): void
+    {
+        $this->actingAs($this->actingUser());
+
+        $a = $this->asset('H-1');
+        $b = $this->asset('H-2');
+        $yaTiene = $this->asset('H-3', ['tipo_disco_id' => TipoDisco::where('nombre', 'Mecánico (HDD)')->value('id')]);
+        $mecanico = TipoDisco::where('nombre', 'Mecánico (HDD)')->firstOrFail();
+
+        Livewire::test(ValidacionActivos::class)
+            ->set('selected', [$a->id, $b->id, $yaTiene->id])
+            ->set('bulkTipoDiscoId', $mecanico->id)
+            ->call('aplicarTipoDiscoLote')
+            ->assertHasNoErrors();
+
+        $logs = \Modules\GestionTI\Models\AssetValidationLog::all();
+        $this->assertCount(2, $logs, 'Un registro por activo que sí cambió; el que ya lo tenía no genera log.');
+        $this->assertEqualsCanonicalizing([$a->id, $b->id], $logs->pluck('asset_id')->all());
+        $this->assertSame(['lote'], $logs->pluck('accion')->unique()->values()->all());
+        $this->assertSame(['campo' => 'Tipo de disco', 'antes' => null, 'despues' => 'Mecánico (HDD)'], $logs->first()->cambios['tipo_disco_id']);
+        $this->assertNotNull(\Modules\GestionTI\Models\AssetCompliance::where('asset_id', $a->id)->value('validado_por_id'));
+    }
+
+    public function test_the_history_modal_lists_who_changed_what(): void
+    {
+        $this->actingAs($this->actingUser());
+
+        $asset = $this->completo('I-1');
+
+        $componente = Livewire::test(ValidacionActivos::class)
+            ->call('openEdit', $asset->id)
+            ->set('form.ram_id', Ram::create(['nombre' => '64 GB'])->id)
+            ->call('save')
+            ->call('verHistorial', $asset->id)
+            ->assertSet('showHistorial', true)
+            ->assertSee('Historial')
+            ->assertSee('Técnico de Prueba')
+            ->assertSee('Validación física')
+            ->assertSee('RAM:')
+            ->assertSee('8 GB')
+            ->assertSee('64 GB');
+
+        $componente->call('cerrarHistorial')->assertSet('showHistorial', false);
+    }
+
+    public function test_the_ficha_de_activo_timeline_includes_the_validations(): void
+    {
+        $usuario = $this->actingUser();
+        $this->actingAs($usuario);
+        $screen = Screen::create([
+            'module' => 'GestionTI', 'group_label' => 'Inventarios', 'name' => 'Ficha de Activo', 'slug' => 'gestionti-ficha-activo',
+            'route_name' => 'gestionti.ficha-activo.index', 'permission_name' => 'screens.gestionti-ficha-activo.manage', 'icon' => 'clock', 'order' => 35,
+        ]);
+        $usuario->givePermissionTo($screen->permission_name);
+
+        $asset = $this->completo('J-1');
+
+        Livewire::test(ValidacionActivos::class)
+            ->call('openEdit', $asset->id)
+            ->set('form.ram_id', Ram::create(['nombre' => '32 GB'])->id)
+            ->call('save');
+
+        $this->get(route('gestionti.ficha-activo.show', $asset->id))
+            ->assertOk()
+            ->assertSee('Validación física — Técnico de Prueba')
+            ->assertSee('RAM: 8 GB → 32 GB');
+    }
+
+    public function test_the_log_survives_catalog_renames_and_user_deletion(): void
+    {
+        $usuario = $this->actingUser();
+        $this->actingAs($usuario);
+
+        $asset = $this->completo('K-1');
+        $ram = Ram::create(['nombre' => '24 GB']);
+
+        Livewire::test(ValidacionActivos::class)
+            ->call('openEdit', $asset->id)
+            ->set('form.ram_id', $ram->id)
+            ->call('save');
+
+        $ram->update(['nombre' => 'Renombrada']);
+        $usuario->delete();
+
+        $log = \Modules\GestionTI\Models\AssetValidationLog::where('asset_id', $asset->id)->firstOrFail();
+        $this->assertNull($log->user_id);
+        $this->assertSame('Técnico de Prueba', $log->usuario_nombre, 'El nombre del usuario queda en la bitácora aunque se borre.');
+        $this->assertSame('24 GB', $log->cambios['ram_id']['despues'], 'El nombre legible queda tal como estaba al validar.');
+    }
 }
