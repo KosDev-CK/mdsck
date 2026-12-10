@@ -276,6 +276,36 @@ class ValidacionActivos extends Component
             : "Se guardó la ficha técnica de {$asset->codigo} ({$detalle}) y quedó registrado en la bitácora.");
     }
 
+    /**
+     * Validación rápida: confirma, sin abrir la captura, que los datos que ya tiene el
+     * activo son correctos. Deja la validación física, la bitácora y "Fecha de Validación" /
+     * "Validado por" igual que una validación hecha desde el lápiz, sin cambios en los datos.
+     * Solo aplica a un activo con los 5 datos completos: lo que falta se captura primero.
+     */
+    public function validarRapido(int $id): void
+    {
+        if (! $this->exigirValidador()) {
+            return;
+        }
+
+        $asset = $this->computoQuery()->findOrFail($id);
+
+        $faltan = collect(RegistradorValidacion::CAMPOS)
+            ->filter(fn ($def, $campo) => $asset->{$campo} === null)
+            ->map(fn ($def) => $def[0])
+            ->values();
+
+        if ($faltan->isNotEmpty()) {
+            session()->flash('error', "No se puede validar {$asset->codigo} sin cambios: faltan {$faltan->implode(', ')}. Captúralos primero con el lápiz.");
+
+            return;
+        }
+
+        app(RegistradorValidacion::class)->registrar($asset, [], RegistradorValidacion::ACCION_VALIDACION, true);
+
+        session()->flash('status', "Se validó físicamente {$asset->codigo} (sin cambios en los datos) y quedó registrado en la bitácora.");
+    }
+
     /** Devuelve el activo a "sin validar": la importación del Excel vuelve a poder actualizar su ficha técnica. */
     public function quitarValidacion(int $id): void
     {

@@ -180,6 +180,14 @@
                     <td class="py-2 text-right whitespace-nowrap">
                         <x-ui.row-actions>
                             <x-ui.icon-button wire:click="openEdit({{ $asset->id }})" icon="heroicon-o-pencil-square" title="Capturar / validar ficha técnica" />
+                            @if ($asset->procesador_id && $asset->ram_id && $asset->almacenamiento_id && $asset->tipo_disco_id && $asset->sistema_operativo_id)
+                                <x-ui.icon-button
+                                    wire:click="validarRapido({{ $asset->id }})"
+                                    wire:confirm="¿Confirmas que revisaste físicamente {{ $asset->codigo }} y que sus datos son correctos? Se registra tu validación en la bitácora."
+                                    icon="heroicon-o-check-circle"
+                                    title="Validar sin cambios (los datos ya son correctos)"
+                                />
+                            @endif
                             <x-ui.icon-button wire:click="verHistorial({{ $asset->id }})" icon="heroicon-o-clock" title="Historial de cambios y validaciones" />
                             @if ($asset->validacion_fisica_at)
                                 <x-ui.icon-button wire:click="quitarValidacion({{ $asset->id }})" wire:confirm="¿Quitar la validación física de {{ $asset->codigo }}? La importación del Excel volverá a poder actualizar su ficha técnica." icon="heroicon-o-arrow-uturn-left" title="Quitar validación" />
