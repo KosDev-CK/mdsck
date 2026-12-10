@@ -32,6 +32,7 @@ use Modules\GestionTI\Models\UnidadNegocio;
 use Modules\GestionTI\Models\Validador;
 use Modules\GestionTI\Support\ClaveCatalogo;
 use Modules\GestionTI\Support\EspecificacionVacia;
+use Modules\GestionTI\Support\FormatoEspecificacion;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\IOFactory;
@@ -678,10 +679,10 @@ class ImportarHistoricoCommand extends Command
         $this->ubicacionCache = Ubicacion::query()->pluck('id', 'nombre')->all();
         $this->unidadNegocioCache = UnidadNegocio::query()->pluck('id', 'nombre')->all();
         $this->marcaCache = Marca::query()->pluck('id', 'nombre')->all();
-        $this->sistemaOperativoCache = $this->cacheEspecificacion(SistemaOperativo::class);
-        $this->procesadorCache = $this->cacheEspecificacion(Procesador::class);
-        $this->ramCache = $this->cacheEspecificacion(Ram::class);
-        $this->almacenamientoCache = $this->cacheEspecificacion(Almacenamiento::class);
+        $this->sistemaOperativoCache = $this->cacheEspecificacion(SistemaOperativo::class, FormatoEspecificacion::SISTEMA_OPERATIVO);
+        $this->procesadorCache = $this->cacheEspecificacion(Procesador::class, FormatoEspecificacion::PROCESADOR);
+        $this->ramCache = $this->cacheEspecificacion(Ram::class, FormatoEspecificacion::RAM);
+        $this->almacenamientoCache = $this->cacheEspecificacion(Almacenamiento::class, FormatoEspecificacion::ALMACENAMIENTO);
         $this->tipoDiscoCache = TipoDisco::query()->pluck('id', 'nombre')->all();
         $this->licenciaCache = Licencia::query()->pluck('id', 'nombre')->all();
         $this->propiedadCache = Propiedad::query()->pluck('id', 'nombre')->all();
@@ -961,10 +962,10 @@ class ImportarHistoricoCommand extends Command
 
         $marcaId = $this->resolveSimpleCatalog(Marca::class, $get(self::COL_MARCA), $this->marcaCache, 'marcas');
         $modeloId = $this->resolveModelo($marcaId, $get(self::COL_MODELO), $row, $numeroEmpleado);
-        $sistemaOperativoId = $this->resolveSpecCatalog(SistemaOperativo::class, $this->spec($get(self::COL_SO)), $this->sistemaOperativoCache, 'sistemas_operativos');
-        $procesadorId = $this->resolveSpecCatalog(Procesador::class, $this->spec($get(self::COL_PROCESADOR)), $this->procesadorCache, 'procesadores');
-        $ramId = $this->resolveSpecCatalog(Ram::class, $this->spec($get(self::COL_RAM)), $this->ramCache, 'rams');
-        $almacenamientoId = $this->resolveSpecCatalog(Almacenamiento::class, $this->spec($get(self::COL_DISCO_DURO)), $this->almacenamientoCache, 'almacenamientos');
+        $sistemaOperativoId = $this->resolveSpecCatalog(SistemaOperativo::class, $this->spec($get(self::COL_SO)), $this->sistemaOperativoCache, 'sistemas_operativos', FormatoEspecificacion::SISTEMA_OPERATIVO);
+        $procesadorId = $this->resolveSpecCatalog(Procesador::class, $this->spec($get(self::COL_PROCESADOR)), $this->procesadorCache, 'procesadores', FormatoEspecificacion::PROCESADOR);
+        $ramId = $this->resolveSpecCatalog(Ram::class, $this->spec($get(self::COL_RAM)), $this->ramCache, 'rams', FormatoEspecificacion::RAM);
+        $almacenamientoId = $this->resolveSpecCatalog(Almacenamiento::class, $this->spec($get(self::COL_DISCO_DURO)), $this->almacenamientoCache, 'almacenamientos', FormatoEspecificacion::ALMACENAMIENTO);
         $tipoDiscoId = $this->resolveTipoDisco($get(self::COL_DISCO_DURO));
         $licencia1Id = $this->resolveSimpleCatalog(Licencia::class, $get(self::COL_LICENCIA_1), $this->licenciaCache, 'licencias');
         $licencia2Id = $this->resolveSimpleCatalog(Licencia::class, $get(self::COL_LICENCIA_2), $this->licenciaCache, 'licencias');
@@ -1340,10 +1341,10 @@ class ImportarHistoricoCommand extends Command
         $marcaId = $this->resolveSimpleCatalog(Marca::class, $get('marca'), $this->marcaCache, 'marcas');
         $modeloId = $this->resolveModelo($marcaId, $get('modelo'), $row, $sheetName);
 
-        $sistemaOperativoId = $this->resolveSpecCatalog(SistemaOperativo::class, $this->spec($get('so')), $this->sistemaOperativoCache, 'sistemas_operativos');
-        $procesadorId = $this->resolveSpecCatalog(Procesador::class, $this->spec($get('proc')), $this->procesadorCache, 'procesadores');
-        $ramId = $this->resolveSpecCatalog(Ram::class, $this->spec($get('ram')), $this->ramCache, 'rams');
-        $almacenamientoId = $this->resolveSpecCatalog(Almacenamiento::class, $this->spec($get('disco')), $this->almacenamientoCache, 'almacenamientos');
+        $sistemaOperativoId = $this->resolveSpecCatalog(SistemaOperativo::class, $this->spec($get('so')), $this->sistemaOperativoCache, 'sistemas_operativos', FormatoEspecificacion::SISTEMA_OPERATIVO);
+        $procesadorId = $this->resolveSpecCatalog(Procesador::class, $this->spec($get('proc')), $this->procesadorCache, 'procesadores', FormatoEspecificacion::PROCESADOR);
+        $ramId = $this->resolveSpecCatalog(Ram::class, $this->spec($get('ram')), $this->ramCache, 'rams', FormatoEspecificacion::RAM);
+        $almacenamientoId = $this->resolveSpecCatalog(Almacenamiento::class, $this->spec($get('disco')), $this->almacenamientoCache, 'almacenamientos', FormatoEspecificacion::ALMACENAMIENTO);
         $tipoDiscoId = $this->resolveTipoDisco($get('disco'));
 
         $asset = Asset::create([
@@ -1656,31 +1657,35 @@ class ImportarHistoricoCommand extends Command
      * @param  class-string  $modelClass
      * @return array<string, int>
      */
-    private function cacheEspecificacion(string $modelClass): array
+    private function cacheEspecificacion(string $modelClass, string $catalogo): array
     {
         $cache = [];
 
         foreach ($modelClass::query()->orderBy('id')->get(['id', 'nombre']) as $fila) {
-            $cache[ClaveCatalogo::de($fila->nombre)] ??= $fila->id;
+            // La clave sale del nombre ya con formato estándar: un valor que aún no se haya normalizado
+            // en el catálogo ("4.00 Gb") se reconoce igual que su versión bonita ("4 GB").
+            $cache[ClaveCatalogo::de(FormatoEspecificacion::visible($catalogo, $fila->nombre))] ??= $fila->id;
         }
 
         return $cache;
     }
 
     /** Igual que `resolveSimpleCatalog`, pero reutiliza la variante equivalente que ya exista (ver `ClaveCatalogo`). */
-    private function resolveSpecCatalog(string $modelClass, string $raw, array &$cache, string $summaryKey): ?int
+    private function resolveSpecCatalog(string $modelClass, string $raw, array &$cache, string $summaryKey, string $catalogo): ?int
     {
         if ($raw === '') {
             return null;
         }
 
-        $clave = ClaveCatalogo::de($raw);
+        // Los valores nuevos se dan de alta con el nombre uniforme ("4.00 Gb" → "4 GB"), ver FormatoEspecificacion.
+        $nombre = FormatoEspecificacion::visible($catalogo, $raw);
+        $clave = ClaveCatalogo::de($nombre);
 
         if (isset($cache[$clave])) {
             return $cache[$clave];
         }
 
-        $model = $modelClass::firstOrCreate(['nombre' => $raw]);
+        $model = $modelClass::firstOrCreate(['nombre' => $nombre]);
 
         if ($model->wasRecentlyCreated) {
             $this->summary['catalogos_creados'][$summaryKey]++;
