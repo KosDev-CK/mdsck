@@ -8,6 +8,7 @@ use Livewire\Attributes\Layout;
 use Livewire\Component;
 use Modules\GestionTI\Models\Asset;
 use Modules\GestionTI\Models\SolicitudSicBorrador;
+use Modules\GestionTI\Support\Validacion\RegistradorValidacion;
 
 /**
  * Ficha de Activo / Trazabilidad (sección 7.13 del spec original) — detalle
@@ -37,6 +38,7 @@ class Show extends Component
         $this->asset = $asset->load([
             'tipoEquipo', 'marca', 'modelo', 'estatus', 'ubicacionActual', 'sicReservada', 'ebsRequisition',
             'procesador', 'ram', 'almacenamiento', 'tipoDisco', 'sistemaOperativo', 'validadoFisicamentePor',
+            'validationLogs', 'compliance.validadoPor',
             'dadoDeAltaPor',
             'recepcionLinea.recepcion.recibidoPor',
             'recepcionLinea.recepcion.solicitudProveedor.ticket.empleado',
@@ -110,6 +112,24 @@ class Show extends Component
             );
         } elseif ($this->asset->origen_tipo === 'compra') {
             array_push($events, ...$this->origenCompraEventos());
+        }
+
+        // ---- Validaciones / cambios de la ficha técnica (pantalla "Validación de Activos") ----
+        foreach ($this->asset->validationLogs as $log) {
+            $cambios = collect($log->cambios ?? [])
+                ->map(fn ($c) => "{$c['campo']}: ".($c['antes'] ?? 'sin dato').' → '.($c['despues'] ?? 'sin dato'))
+                ->implode(' · ');
+
+            $events[] = $this->event(
+                fecha: $log->created_at,
+                fallback: $log->created_at,
+                orden: 10,
+                tipo: 'validacion_ficha',
+                color: $log->validacion_fisica ? 'emerald' : 'info',
+                icono: 'check-badge',
+                titulo: (RegistradorValidacion::ACCIONES[$log->accion] ?? $log->accion).' — '.($log->usuario_nombre ?? 'usuario eliminado'),
+                detalle: $cambios !== '' ? $cambios : 'Sin cambios en los datos.',
+            );
         }
 
         // ---- Reasignaciones de SIC ----

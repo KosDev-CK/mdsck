@@ -1090,7 +1090,13 @@ class ImportarHistoricoCommand extends Command
             $this->touchedAssetIds[$asset->id] = true;
             $this->summary['assets_actualizados']++;
 
-            AssetCompliance::updateOrCreate(['asset_id' => $asset->id], $compliance);
+            // "Fecha de Validación" / "Validado por" reflejan al último que actualizó el activo: si ya hay
+            // movimientos en la bitácora de "Validación de Activos", el Excel histórico no los pisa.
+            $complianceActualizable = $asset->validationLogs()->exists()
+                ? Arr::except($compliance, ['fecha_validacion', 'validado_por_id'])
+                : $compliance;
+
+            AssetCompliance::updateOrCreate(['asset_id' => $asset->id], $complianceActualizable);
 
             if ($empleadoId !== null) {
                 $this->reconciliarAsignacion($asset, $empleadoId, $this->nullableString($get(self::COL_OBSERVACIONES)), $sicFolio, $row, $numeroEmpleado);

@@ -160,10 +160,16 @@
                         @else
                             <x-ui.badge color="gray">Sin validar</x-ui.badge>
                         @endif
+                        @if ($asset->compliance?->fecha_validacion)
+                            <span class="block text-xs text-gray-400" title="Fecha de Validación / Validado por (último en actualizar el activo)">
+                                Últ. actualización: {{ \Illuminate\Support\Carbon::parse($asset->compliance->fecha_validacion)->format('d/m/Y') }}@if ($asset->compliance->validadoPor) · {{ $asset->compliance->validadoPor->nombre }}@endif
+                            </span>
+                        @endif
                     </td>
                     <td class="py-2 text-right whitespace-nowrap">
                         <x-ui.row-actions>
                             <x-ui.icon-button wire:click="openEdit({{ $asset->id }})" icon="heroicon-o-pencil-square" title="Capturar / validar ficha técnica" />
+                            <x-ui.icon-button wire:click="verHistorial({{ $asset->id }})" icon="heroicon-o-clock" title="Historial de cambios y validaciones" />
                             @if ($asset->validacion_fisica_at)
                                 <x-ui.icon-button wire:click="quitarValidacion({{ $asset->id }})" wire:confirm="¿Quitar la validación física de {{ $asset->codigo }}? La importación del Excel volverá a poder actualizar su ficha técnica." icon="heroicon-o-arrow-uturn-left" title="Quitar validación" />
                             @endif
@@ -235,7 +241,7 @@
                 <input type="checkbox" wire:model="form.marcar_validado" class="mt-0.5 rounded border-gray-300 text-primary focus:ring-primary dark:bg-gray-800 dark:border-gray-700">
                 <span>
                     Marcar como validado físicamente
-                    <span class="block text-xs text-gray-500 dark:text-gray-400">Registra quién y cuándo, y evita que la importación del Excel pise estos datos.</span>
+                    <span class="block text-xs text-gray-500 dark:text-gray-400">Evita que la importación del Excel pise estos datos. De cualquier forma, al guardar queda registrado en la bitácora quién cambió qué y cuándo, y se actualizan "Fecha de Validación" y "Validado por" con tu usuario.</span>
                 </span>
             </label>
 
@@ -244,6 +250,56 @@
                 <x-ui.button type="submit">Guardar</x-ui.button>
             </div>
         </form>
+    </x-ui.modal>
+
+    <x-ui.modal model="showHistorial" title="Historial — {{ $historialAsset?->codigo }}" max-width="max-w-3xl">
+        @php
+            $accionColor = [
+                'validacion' => 'emerald',
+                'captura' => 'info',
+                'lote' => 'amber',
+                'quitar_validacion' => 'gray',
+            ];
+        @endphp
+
+        @if ($historial->isEmpty())
+            <x-ui.empty-state description="Este activo todavía no tiene validaciones ni cambios registrados desde esta pantalla." />
+        @else
+            <ul class="space-y-4">
+                @foreach ($historial as $registro)
+                    <li wire:key="historial-{{ $registro->id }}" class="border-b border-gray-100 pb-3 last:border-0 dark:border-gray-800">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                                <x-ui.badge :color="$accionColor[$registro->accion] ?? 'gray'">{{ \Modules\GestionTI\Support\Validacion\RegistradorValidacion::ACCIONES[$registro->accion] ?? $registro->accion }}</x-ui.badge>
+                                <span class="text-sm text-gray-900 dark:text-gray-100">{{ $registro->usuario_nombre ?? 'Usuario eliminado' }}</span>
+                                @if ($registro->validador_id)
+                                    <span class="text-xs text-gray-400">(validador #{{ $registro->validador_id }})</span>
+                                @endif
+                            </div>
+                            <span class="text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap">{{ $registro->created_at->format('d/m/Y H:i') }}</span>
+                        </div>
+                        @if (! empty($registro->cambios))
+                            <ul class="mt-2 space-y-0.5 text-sm text-gray-600 dark:text-gray-300">
+                                @foreach ($registro->cambios as $cambio)
+                                    <li>
+                                        <span class="font-medium">{{ $cambio['campo'] }}:</span>
+                                        <span class="text-gray-400">{{ $cambio['antes'] ?? 'sin dato' }}</span>
+                                        &rarr;
+                                        <span>{{ $cambio['despues'] ?? 'sin dato' }}</span>
+                                    </li>
+                                @endforeach
+                            </ul>
+                        @else
+                            <p class="mt-1 text-sm text-gray-400">Sin cambios en los datos.</p>
+                        @endif
+                    </li>
+                @endforeach
+            </ul>
+        @endif
+
+        <div class="mt-4 flex justify-end">
+            <x-ui.button type="button" variant="secondary" wire:click="cerrarHistorial">Cerrar</x-ui.button>
+        </div>
     </x-ui.modal>
 
     <x-ui.help-modal titulo="Validación de activos" :pdf-url="route('gestionti.ayuda.pdf', 'validacion-activos')">

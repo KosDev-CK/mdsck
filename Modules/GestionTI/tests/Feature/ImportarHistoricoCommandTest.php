@@ -382,6 +382,46 @@ class ImportarHistoricoCommandTest extends TestCase
         $this->assertSame('HOST-NUEVO-3', $sinValidar->especificaciones['hostname']);
     }
 
+    public function test_reimport_does_not_overwrite_fecha_validacion_and_validado_por_once_the_portal_logged_a_change(): void
+    {
+        $this->artisan('module:seed', ['module' => 'GestionTI']);
+
+        Artisan::call('gestionti:importar-historico', ['--path' => $this->fixturePath, '--report' => $this->reportPath('p1')]);
+
+        $sn001 = Asset::where('numero_serie', 'SN001')->firstOrFail();
+        $sn003 = Asset::where('numero_serie', 'SN003')->firstOrFail();
+        $this->assertNotNull($sn001->compliance->validado_por_id, 'El Excel trae "Validado por" para SN001.');
+        $validadorExcel = $sn001->compliance->validado_por_id;
+
+        // Un usuario cambia SN001 desde "Validación de Activos": queda como último que lo actualizó.
+        $usuario = \App\Models\User::factory()->create(['is_active' => true, 'name' => 'Validador Portal']);
+        app(\Modules\GestionTI\Support\Validacion\RegistradorValidacion::class)->registrar(
+            $sn001,
+            ['ram_id' => \Modules\GestionTI\Models\Ram::create(['nombre' => '64 GB'])->id],
+            \Modules\GestionTI\Support\Validacion\RegistradorValidacion::ACCION_CAPTURA,
+            false,
+            $usuario
+        );
+        $validadorPortal = \Modules\GestionTI\Models\Validador::where('user_id', $usuario->id)->value('id');
+        $this->assertNotSame($validadorExcel, $validadorPortal);
+
+        // El Excel cambia "Validado por" y la fecha de ambos equipos.
+        $libro = $this->buildFixtureWorkbook([
+            4 => ['AH' => 'XYZ', 'AG' => 45500],
+            6 => ['AH' => 'XYZ', 'AG' => 45500],
+        ]);
+        $this->extraFiles[] = $libro;
+
+        Artisan::call('gestionti:importar-historico', ['--path' => $libro, '--report' => $this->reportPath('p2')]);
+
+        // SN001 (tocado en el portal): conserva al último que lo actualizó.
+        $this->assertSame($validadorPortal, $sn001->fresh()->compliance->validado_por_id);
+        $this->assertSame(now()->toDateString(), \Illuminate\Support\Carbon::parse($sn001->fresh()->compliance->fecha_validacion)->toDateString());
+
+        // SN003 (sin tocar): sigue el Excel de siempre.
+        $this->assertSame('XYZ', $sn003->fresh()->compliance->validadoPor->nombre);
+    }
+
     public function test_changed_employee_closes_previous_assignment_and_opens_a_new_one(): void
     {
         $this->artisan('module:seed', ['module' => 'GestionTI']);

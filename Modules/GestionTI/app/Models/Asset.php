@@ -141,6 +141,18 @@ class Asset extends Model
         return $this->belongsTo(\App\Models\User::class, 'validacion_fisica_por_user_id');
     }
 
+    /** "Fecha de Validación" / "Validado por" viven aquí (reflejan al último que actualizó el activo). */
+    public function compliance()
+    {
+        return $this->hasOne(AssetCompliance::class);
+    }
+
+    /** Bitácora de la pantalla "Validación de Activos" (qué cambió, quién y cuándo). */
+    public function validationLogs()
+    {
+        return $this->hasMany(AssetValidationLog::class)->latest()->latest('id');
+    }
+
     /** Procesador, RAM, almacenamiento y SO son FKs a catálogos: renombrar/fusionar un valor actualiza todos los activos. */
     public function procesador()
     {
