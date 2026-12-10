@@ -694,4 +694,97 @@ class ValidacionActivosTest extends TestCase
         $this->assertSame('Técnico de Prueba', $log->usuario_nombre, 'El nombre del usuario queda en la bitácora aunque se borre.');
         $this->assertSame('24 GB', $log->cambios['ram_id']['despues'], 'El nombre legible queda tal como estaba al validar.');
     }
+
+    // ------------------------------------------------------------------ validación rápida (icono)
+
+    public function test_quick_validate_confirms_a_complete_asset_without_opening_the_edit_form(): void
+    {
+        $usuario = $this->actingUser();
+        $this->actingAs($usuario);
+
+        $asset = $this->completo('Q-1');
+        $validador = Validador::where('user_id', $usuario->id)->firstOrFail();
+
+        Livewire::test(ValidacionActivos::class)
+            ->call('validarRapido', $asset->id)
+            ->assertSet('showModal', false)
+            ->assertSee('Se validó físicamente Q-1');
+
+        $asset->refresh();
+        $this->assertTrue($asset->estaValidadoFisicamente());
+        $this->assertSame($usuario->id, $asset->validacion_fisica_por_user_id);
+
+        $log = \Modules\GestionTI\Models\AssetValidationLog::where('asset_id', $asset->id)->firstOrFail();
+        $this->assertSame('validacion', $log->accion);
+        $this->assertTrue($log->validacion_fisica);
+        $this->assertNull($log->cambios, 'Validar sin cambios no modifica ningún dato.');
+        $this->assertSame($validador->id, $log->validador_id);
+
+        $compliance = \Modules\GestionTI\Models\AssetCompliance::where('asset_id', $asset->id)->firstOrFail();
+        $this->assertSame($validador->id, $compliance->validado_por_id);
+        $this->assertSame(now()->toDateString(), \Illuminate\Support\Carbon::parse($compliance->fecha_validacion)->toDateString());
+    }
+
+    public function test_quick_validate_can_be_repeated_to_revalidate_an_already_validated_asset(): void
+    {
+        $this->actingAs($this->actingUser());
+
+        $asset = $this->completo('Q-2', ['validacion_fisica_at' => now()->subYear()]);
+
+        Livewire::test(ValidacionActivos::class)->call('validarRapido', $asset->id);
+
+        $this->assertSame(1, \Modules\GestionTI\Models\AssetValidationLog::where('asset_id', $asset->id)->count());
+        $this->assertTrue($asset->fresh()->validacion_fisica_at->isToday());
+    }
+
+    public function test_quick_validate_is_refused_when_the_asset_is_missing_data(): void
+    {
+        $this->actingAs($this->actingUser());
+
+        $asset = $this->completo('Q-3', ['ram_id' => null, 'tipo_disco_id' => null]);
+
+        Livewire::test(ValidacionActivos::class)
+            ->call('validarRapido', $asset->id)
+            ->assertSee('No se puede validar Q-3 sin cambios: faltan RAM, Tipo de disco');
+
+        $this->assertFalse($asset->fresh()->estaValidadoFisicamente());
+        $this->assertSame(0, \Modules\GestionTI\Models\AssetValidationLog::count());
+    }
+
+    public function test_quick_validate_is_blocked_for_a_user_who_is_not_a_validador(): void
+    {
+        $this->actingAs($this->usuarioSinValidador());
+
+        $asset = $this->completo('Q-4');
+
+        Livewire::test(ValidacionActivos::class)
+            ->call('validarRapido', $asset->id)
+            ->assertSee('Tu usuario no está dado de alta como validador');
+
+        $this->assertFalse($asset->fresh()->estaValidadoFisicamente());
+        $this->assertSame(0, \Modules\GestionTI\Models\AssetValidationLog::count());
+    }
+
+    public function test_quick_validate_never_applies_to_monitors(): void
+    {
+        $this->actingAs($this->actingUser());
+
+        $monitor = $this->asset('Q-5', [], 'Monitor');
+
+        $this->expectException(\Illuminate\Database\Eloquent\ModelNotFoundException::class);
+        Livewire::test(ValidacionActivos::class)->call('validarRapido', $monitor->id);
+    }
+
+    public function test_the_quick_validate_icon_only_shows_for_assets_with_complete_data(): void
+    {
+        $this->actingAs($this->actingUser());
+
+        $this->completo('Q-6');
+        $this->asset('Q-7'); // incompleto
+
+        $html = Livewire::test(ValidacionActivos::class)->set('estadoFilter', 'todos')->html();
+
+        $this->assertSame(1, substr_count($html, 'validarRapido('), 'Solo el activo completo lleva el icono de validar sin cambios.');
+        $this->assertStringContainsString('Validar sin cambios', $html);
+    }
 }
