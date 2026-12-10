@@ -228,8 +228,9 @@ class ImportarHistoricoCommandTest extends TestCase
         // dentro de `especificaciones`) — fusionar o renombrar un valor llega a todos.
         $primero = Asset::where('numero_serie', 'SN001')->firstOrFail();
         $this->assertSame('i5', $primero->procesador?->nombre);
-        $this->assertSame('8Gb', $primero->ram?->nombre);
-        $this->assertSame('256Gb SSD', $primero->almacenamiento?->nombre);
+        // Los valores nuevos se dan de alta con el nombre uniforme ("8Gb" → "8 GB"), ver FormatoEspecificacion.
+        $this->assertSame('8 GB', $primero->ram?->nombre);
+        $this->assertSame('256 GB SSD', $primero->almacenamiento?->nombre);
         $this->assertSame('W10', $primero->sistemaOperativo?->nombre);
         $this->assertArrayNotHasKey('procesador', $primero->especificaciones ?? []);
         $this->assertArrayNotHasKey('sistema_operativo', $primero->especificaciones ?? []);
@@ -340,6 +341,37 @@ class ImportarHistoricoCommandTest extends TestCase
         }
         $this->assertDatabaseMissing('almacenamientos', ['nombre' => '256Gb SSD']);
         $this->assertDatabaseMissing('sistemas_operativos', ['nombre' => 'w10']);
+    }
+
+    public function test_import_creates_new_spec_values_with_the_uniform_name_and_reuses_unnormalized_ones(): void
+    {
+        $this->artisan('module:seed', ['module' => 'GestionTI']);
+
+        // Un valor que quedó con el formato feo de una importación anterior (aún sin normalizar).
+        $ramFea = \Modules\GestionTI\Models\Ram::create(['nombre' => '4.00 Gb']);
+
+        $libro = $this->buildFixtureWorkbook([
+            4 => ['AB' => '8.00 Gb', 'AA' => '250 Gb (SSD)', 'AC' => 'W 11'],
+            6 => ['AB' => '4 GB', 'AA' => '500 Gb', 'AC' => 'W11'],
+        ]);
+        $this->extraFiles[] = $libro;
+
+        Artisan::call('gestionti:importar-historico', ['--path' => $libro, '--report' => $this->reportPath('formato')]);
+
+        // Los valores nuevos se crean con el nombre uniforme…
+        $this->assertDatabaseHas('rams', ['nombre' => '8 GB']);
+        $this->assertDatabaseHas('almacenamientos', ['nombre' => '250 GB SSD']);
+        $this->assertDatabaseHas('almacenamientos', ['nombre' => '500 GB']);
+        $this->assertDatabaseHas('sistemas_operativos', ['nombre' => 'W11']);
+        $this->assertDatabaseMissing('rams', ['nombre' => '8.00 Gb']);
+        $this->assertDatabaseMissing('almacenamientos', ['nombre' => '250 Gb (SSD)']);
+        $this->assertDatabaseMissing('sistemas_operativos', ['nombre' => 'W 11']);
+        // …y "W 11" y "W11" del Excel son el mismo registro.
+        $this->assertSame(1, \Modules\GestionTI\Models\SistemaOperativo::where('nombre', 'W11')->count());
+
+        // El valor feo previo se reutiliza (no se crea "4 GB" aparte).
+        $this->assertSame($ramFea->id, Asset::where('numero_serie', 'SN003')->firstOrFail()->ram_id);
+        $this->assertDatabaseMissing('rams', ['nombre' => '4 GB']);
     }
 
     public function test_reimport_respects_the_technical_sheet_of_assets_validated_physically(): void

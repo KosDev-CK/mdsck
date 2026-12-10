@@ -9,6 +9,7 @@ use Modules\GestionTI\Console\Commands\EbsSincronizarAprobadasCommand;
 use Modules\GestionTI\Console\Commands\EbsSincronizarCreadasCommand;
 use Modules\GestionTI\Console\Commands\GenerarArticulosDesdeHistoricoCommand;
 use Modules\GestionTI\Console\Commands\ImportarHistoricoCommand;
+use Modules\GestionTI\Console\Commands\NormalizarCatalogosEspecificacionesCommand;
 use Modules\GestionTI\Console\Commands\RevisarAvisosProgramadosCommand;
 use Modules\GestionTI\Livewire\Avisos\Historial as AvisosHistorial;
 use Modules\GestionTI\Livewire\Avisos\TiposAviso;
@@ -59,6 +60,7 @@ class GestionTIServiceProvider extends ModuleServiceProvider
      */
     protected array $commands = [
         ImportarHistoricoCommand::class,
+        NormalizarCatalogosEspecificacionesCommand::class,
         GenerarArticulosDesdeHistoricoCommand::class,
         RevisarAvisosProgramadosCommand::class,
         EbsSincronizarCreadasCommand::class,
