@@ -209,13 +209,14 @@ class Inventario extends Component
             'validadores' => [
                 'label' => 'Validador',
                 'model' => Validador::class,
-                'fields' => ['nombre', 'tecnico_id', 'iniciales', 'user_id', 'lugar_entrega_id'],
+                'fields' => ['nombre', 'tecnico_id', 'iniciales', 'user_id', 'lugar_entrega_id', 'puede_quitar_validacion'],
                 'rules' => [
                     'form.nombre' => 'required|string|max:255',
                     'form.tecnico_id' => 'nullable|exists:sdp_technicians,id',
                     'form.iniciales' => 'nullable|string|max:20',
                     'form.user_id' => 'nullable|exists:users,id',
                     'form.lugar_entrega_id' => 'nullable|exists:lugares_entrega,id',
+                    'form.puede_quitar_validacion' => 'boolean',
                 ],
                 'orderBy' => 'nombre',
                 'searchColumns' => ['nombre'],
@@ -385,6 +386,11 @@ class Inventario extends Component
         // columna en la migración (`default(true)`).
         if ($this->tab === 'tipo_equipo') {
             $this->form['en_alcance'] = true;
+        }
+
+        // Por defecto un validador NO puede quitar validaciones (solo se concede a propósito).
+        if ($this->tab === 'validadores') {
+            $this->form['puede_quitar_validacion'] = false;
         }
 
         $this->resetValidation();

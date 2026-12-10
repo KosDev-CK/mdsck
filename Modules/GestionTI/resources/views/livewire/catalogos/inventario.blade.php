@@ -63,7 +63,7 @@
                 'estatus_activo' => ['Código', 'Nombre', 'Estatus', ''],
                 'periodicidad_mantenimiento' => ['Tipo de equipo', 'Meses sugeridos', 'Estatus', ''],
                 'stock_minimo' => ['Tipo de equipo', 'Ubicación', 'Cantidad mínima', 'Estatus', ''],
-                'validadores' => ['Nombre', 'Técnico', 'Iniciales', 'Usuario del sistema', 'Sede de trabajo', 'Estatus', ''],
+                'validadores' => ['Nombre', 'Técnico', 'Iniciales', 'Usuario del sistema', 'Sede de trabajo', 'Puede quitar validación', 'Estatus', ''],
                 default => ['Nombre', 'Estatus', ''],
             };
         @endphp
@@ -96,6 +96,7 @@
                         <td class="py-2 text-gray-500 dark:text-gray-400">{{ $record->iniciales }}</td>
                         <td class="py-2 text-gray-500 dark:text-gray-400">{{ $record->user?->name ?? '—' }}</td>
                         <td class="py-2 text-gray-500 dark:text-gray-400">{{ $record->lugarEntrega?->nombre ?? '—' }}</td>
+                        <td class="py-2"><x-ui.badge :color="$record->puede_quitar_validacion ? 'emerald' : 'gray'">{{ $record->puede_quitar_validacion ? 'Sí' : 'No' }}</x-ui.badge></td>
                     @else
                         <td class="py-2 font-medium text-gray-900 dark:text-gray-100">{{ $record->nombre }}</td>
                     @endif
@@ -215,6 +216,10 @@
                         <option value="{{ $lugarOption->id }}">{{ $lugarOption->nombre }}</option>
                     @endforeach
                 </x-ui.select>
+                <div>
+                    <x-ui.toggle label="Puede quitar validaciones en Validación de Activos" wire:model="form.puede_quitar_validacion" />
+                    <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">Por defecto un validador solo puede validar y capturar. Quitar la validación física de un activo requiere este permiso (los administradores siempre pueden).</p>
+                </div>
             @else
                 <x-ui.input label="Nombre" name="form.nombre" wire:model="form.nombre" />
             @endif

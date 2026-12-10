@@ -16,6 +16,7 @@ use Modules\GestionTI\Models\TipoDisco;
 use Modules\GestionTI\Models\TipoEquipo;
 use Modules\GestionTI\Models\Ubicacion;
 use Modules\GestionTI\Support\Validacion\RegistradorValidacion;
+use Modules\GestionTI\Support\Validacion\SinPermisoParaQuitarValidacionException;
 use Modules\GestionTI\Support\Validacion\UsuarioSinValidadorException;
 
 /**
@@ -313,6 +314,12 @@ class ValidacionActivos extends Component
             return;
         }
 
+        if (! app(RegistradorValidacion::class)->puedeQuitarValidacion(auth()->user())) {
+            session()->flash('error', (new SinPermisoParaQuitarValidacionException())->getMessage());
+
+            return;
+        }
+
         $asset = $this->computoQuery()->findOrFail($id);
 
         app(RegistradorValidacion::class)->registrar($asset, [], RegistradorValidacion::ACCION_QUITAR_VALIDACION);
@@ -419,6 +426,7 @@ class ValidacionActivos extends Component
             'records' => $records,
             'historialAsset' => $historialAsset,
             'puedeValidar' => app(RegistradorValidacion::class)->puedeValidar(auth()->user()),
+            'puedeQuitar' => app(RegistradorValidacion::class)->puedeQuitarValidacion(auth()->user()),
             'historial' => $historialAsset
                 ? $historialAsset->validationLogs()->limit(100)->get()
                 : collect(),

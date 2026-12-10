@@ -50,6 +50,15 @@ class ValidacionActivosTest extends TestCase
         return $user;
     }
 
+    /** Usuario validador al que además se le concedió "Puede quitar validación". */
+    private function usuarioQueQuita(): User
+    {
+        $usuario = $this->actingUser();
+        Validador::where('user_id', $usuario->id)->update(['puede_quitar_validacion' => true]);
+
+        return $usuario;
+    }
+
     /** Un usuario con permiso de pantalla pero que NO está dado de alta como validador. */
     private function usuarioSinValidador(): User
     {
@@ -281,7 +290,7 @@ class ValidacionActivosTest extends TestCase
 
     public function test_quitar_validacion_returns_the_asset_to_sin_validar(): void
     {
-        $this->actingAs($this->actingUser());
+        $this->actingAs($this->usuarioQueQuita());
 
         $asset = $this->completo('Q-1', ['validacion_fisica_at' => now(), 'validacion_fisica_por_user_id' => auth()->id()]);
 
@@ -594,7 +603,7 @@ class ValidacionActivosTest extends TestCase
 
     public function test_removing_the_validation_is_logged_and_updates_the_last_updater(): void
     {
-        $usuario = $this->actingUser();
+        $usuario = $this->usuarioQueQuita();
         $this->actingAs($usuario);
 
         $asset = $this->completo('G-7', ['validacion_fisica_at' => now(), 'validacion_fisica_por_user_id' => $usuario->id]);
@@ -790,5 +799,81 @@ class ValidacionActivosTest extends TestCase
         $this->assertStringContainsString('Validar sin cambios', $html);
         // El incompleto muestra el icono deshabilitado (y se explica por qué) en vez de esconderlo.
         $this->assertStringContainsString('primero completa los datos que faltan', $html);
+    }
+
+    // ------------------------------------------------------------------ permiso para quitar validación
+
+    public function test_a_plain_validador_cannot_remove_a_validation_and_does_not_see_the_icon(): void
+    {
+        $usuario = $this->actingUser(); // validador SIN el permiso
+        $this->actingAs($usuario);
+
+        $asset = $this->completo('P-1', ['validacion_fisica_at' => now(), 'validacion_fisica_por_user_id' => $usuario->id]);
+
+        $componente = Livewire::test(ValidacionActivos::class);
+        $this->assertStringNotContainsString('quitarValidacion(', $componente->html(), 'Sin permiso no se muestra el icono.');
+
+        $componente->call('quitarValidacion', $asset->id)->assertSee('No tienes permiso para quitar validaciones');
+
+        $this->assertTrue($asset->fresh()->estaValidadoFisicamente());
+        $this->assertSame(0, \Modules\GestionTI\Models\AssetValidationLog::count());
+    }
+
+    public function test_a_validador_with_the_permission_sees_the_icon_and_can_remove_a_validation(): void
+    {
+        $usuario = $this->usuarioQueQuita();
+        $this->actingAs($usuario);
+
+        $asset = $this->completo('P-2', ['validacion_fisica_at' => now(), 'validacion_fisica_por_user_id' => $usuario->id]);
+
+        $componente = Livewire::test(ValidacionActivos::class);
+        $this->assertStringContainsString('quitarValidacion(', $componente->html());
+
+        $componente->call('quitarValidacion', $asset->id);
+        $this->assertFalse($asset->fresh()->estaValidadoFisicamente());
+    }
+
+    public function test_an_administrador_can_remove_a_validation_without_the_validador_flag(): void
+    {
+        $usuario = $this->actingUser(); // validador sin el flag…
+        $usuario->assignRole(Role::findOrCreate('Administrador', 'web')); // …pero administrador
+        $this->actingAs($usuario);
+
+        $asset = $this->completo('P-3', ['validacion_fisica_at' => now(), 'validacion_fisica_por_user_id' => $usuario->id]);
+
+        Livewire::test(ValidacionActivos::class)->call('quitarValidacion', $asset->id);
+
+        $this->assertFalse($asset->fresh()->estaValidadoFisicamente());
+    }
+
+    public function test_an_administrador_who_is_not_a_validador_still_cannot_validate_or_remove(): void
+    {
+        $usuario = $this->usuarioSinValidador();
+        $usuario->assignRole(Role::findOrCreate('Administrador', 'web'));
+        $this->actingAs($usuario);
+
+        $asset = $this->completo('P-4', ['validacion_fisica_at' => now()]);
+
+        Livewire::test(ValidacionActivos::class)->call('quitarValidacion', $asset->id)->assertSee('no está dado de alta como validador');
+
+        $this->assertTrue($asset->fresh()->estaValidadoFisicamente());
+    }
+
+    public function test_the_registrador_refuses_to_remove_a_validation_without_permission(): void
+    {
+        $usuario = $this->actingUser();
+        $asset = $this->completo('P-5', ['validacion_fisica_at' => now()]);
+
+        $this->expectException(\Modules\GestionTI\Support\Validacion\SinPermisoParaQuitarValidacionException::class);
+        app(\Modules\GestionTI\Support\Validacion\RegistradorValidacion::class)
+            ->registrar($asset, [], \Modules\GestionTI\Support\Validacion\RegistradorValidacion::ACCION_QUITAR_VALIDACION, false, $usuario);
+    }
+
+    public function test_an_inactive_validador_with_the_flag_cannot_remove_validations(): void
+    {
+        $usuario = $this->usuarioQueQuita();
+        Validador::where('user_id', $usuario->id)->update(['activo' => false]);
+
+        $this->assertFalse(app(\Modules\GestionTI\Support\Validacion\RegistradorValidacion::class)->puedeQuitarValidacion($usuario));
     }
 }

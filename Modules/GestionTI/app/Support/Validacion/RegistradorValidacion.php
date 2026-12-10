@@ -72,10 +72,24 @@ class RegistradorValidacion
     }
 
     /**
+     * Quitar la validación física: solo el rol Administrador o un validador activo al que
+     * se le concedió `puede_quitar_validacion` en el catálogo Validador.
+     */
+    public function puedeQuitarValidacion(?User $user): bool
+    {
+        if ($user === null) {
+            return false;
+        }
+
+        return $user->hasRole('Administrador') || ($this->validadorDe($user)?->puede_quitar_validacion === true);
+    }
+
+    /**
      * @param  array<string, mixed>  $nuevos  campo => id del catálogo (o null / '' para vaciar); solo se tocan los campos presentes
      * @return AssetValidationLog|null  null si no había nada que registrar (sin cambios y sin validar)
      *
      * @throws UsuarioSinValidadorException si el usuario no está dado de alta (y activo) como Validador
+     * @throws SinPermisoParaQuitarValidacionException si intenta quitar una validación sin tener permiso
      */
     public function registrar(Asset $asset, array $nuevos, string $accion, bool $marcarFisico = false, ?User $user = null): ?AssetValidationLog
     {
@@ -86,6 +100,10 @@ class RegistradorValidacion
 
         if ($validador === null) {
             throw new UsuarioSinValidadorException();
+        }
+
+        if ($quitar && ! $this->puedeQuitarValidacion($user)) {
+            throw new SinPermisoParaQuitarValidacionException();
         }
 
         $cambios = [];
