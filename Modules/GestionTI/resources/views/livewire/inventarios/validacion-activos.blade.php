@@ -187,6 +187,13 @@
                                     icon="heroicon-o-check-circle"
                                     title="Validar sin cambios (los datos ya son correctos)"
                                 />
+                            @else
+                                {{-- Siempre visible para que se encuentre; sin los 5 datos no se puede validar "sin cambios". --}}
+                                <x-ui.icon-button
+                                    disabled
+                                    icon="heroicon-o-check-circle"
+                                    title="Para validar sin cambios primero completa los datos que faltan (lápiz)"
+                                />
                             @endif
                             <x-ui.icon-button wire:click="verHistorial({{ $asset->id }})" icon="heroicon-o-clock" title="Historial de cambios y validaciones" />
                             @if ($asset->validacion_fisica_at)
