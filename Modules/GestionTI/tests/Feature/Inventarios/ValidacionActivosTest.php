@@ -18,6 +18,7 @@ use Modules\GestionTI\Models\Ram;
 use Modules\GestionTI\Models\SistemaOperativo;
 use Modules\GestionTI\Models\TipoDisco;
 use Modules\GestionTI\Models\TipoEquipo;
+use Modules\GestionTI\Models\Validador;
 use Modules\GestionTI\Support\Ayuda\AyudaCatalog;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -44,8 +45,18 @@ class ValidacionActivosTest extends TestCase
 
         $user = User::factory()->create(['is_active' => true, 'name' => 'Técnico de Prueba']);
         $user->assignRole($role);
+        Validador::create(['nombre' => $user->name, 'user_id' => $user->id, 'activo' => true]);
 
         return $user;
+    }
+
+    /** Un usuario con permiso de pantalla pero que NO está dado de alta como validador. */
+    private function usuarioSinValidador(): User
+    {
+        $usuario = $this->actingUser();
+        Validador::where('user_id', $usuario->id)->delete();
+
+        return $usuario;
     }
 
     private function asset(string $codigo, array $extra = [], string $tipo = 'Laptop'): Asset
@@ -389,7 +400,7 @@ class ValidacionActivosTest extends TestCase
             ->call('save')
             ->assertHasNoErrors();
 
-        $validador = \Modules\GestionTI\Models\Validador::where('user_id', $usuario->id)->firstOrFail();
+        $validador = Validador::where('user_id', $usuario->id)->firstOrFail();
         $log = \Modules\GestionTI\Models\AssetValidationLog::where('asset_id', $asset->id)->firstOrFail();
 
         $this->assertSame($usuario->id, $log->user_id);
@@ -408,12 +419,13 @@ class ValidacionActivosTest extends TestCase
         $this->assertSame($validador->id, $compliance->validado_por_id);
     }
 
-    public function test_the_existing_validador_of_the_user_is_reused_instead_of_creating_another(): void
+    public function test_the_validador_of_the_logged_user_is_the_one_recorded_and_none_is_created(): void
     {
         $usuario = $this->actingUser();
         $this->actingAs($usuario);
 
-        $existente = \Modules\GestionTI\Models\Validador::create(['nombre' => 'NKSM', 'user_id' => $usuario->id, 'iniciales' => 'NKSM']);
+        $existente = Validador::where('user_id', $usuario->id)->firstOrFail();
+        $existente->update(['nombre' => 'NKSM', 'iniciales' => 'NKSM']);
         $asset = $this->asset('G-2');
 
         Livewire::test(ValidacionActivos::class)
@@ -421,9 +433,82 @@ class ValidacionActivosTest extends TestCase
             ->set('form.ram_id', Ram::create(['nombre' => '8 GB'])->id)
             ->call('save');
 
-        $this->assertSame(1, \Modules\GestionTI\Models\Validador::where('user_id', $usuario->id)->count());
+        $this->assertSame(1, Validador::where('user_id', $usuario->id)->count());
+        $this->assertSame(1, Validador::count(), 'No se crea ningún validador nuevo.');
         $this->assertSame($existente->id, \Modules\GestionTI\Models\AssetCompliance::where('asset_id', $asset->id)->value('validado_por_id'));
         $this->assertSame('NKSM', \Modules\GestionTI\Models\AssetValidationLog::where('asset_id', $asset->id)->value('validador_nombre'));
+    }
+
+    public function test_a_user_who_is_not_a_validador_cannot_validate_change_or_assign_anything(): void
+    {
+        $usuario = $this->usuarioSinValidador();
+        $this->actingAs($usuario);
+
+        $asset = $this->asset('X-1');
+        $mecanico = TipoDisco::where('nombre', 'Mecánico (HDD)')->firstOrFail();
+        $validadoAntes = $this->completo('X-2', ['validacion_fisica_at' => now()]);
+
+        // Editar / guardar
+        Livewire::test(ValidacionActivos::class)
+            ->call('openEdit', $asset->id)
+            ->assertSet('showModal', false);
+
+        Livewire::test(ValidacionActivos::class)
+            ->set('editingId', $asset->id)
+            ->set('form', ['ram_id' => Ram::create(['nombre' => '16 GB'])->id, 'marcar_validado' => true])
+            ->call('save');
+
+        // Quitar validación
+        Livewire::test(ValidacionActivos::class)->call('quitarValidacion', $validadoAntes->id);
+
+        // Lote
+        Livewire::test(ValidacionActivos::class)
+            ->set('selected', [$asset->id])
+            ->set('bulkTipoDiscoId', $mecanico->id)
+            ->call('aplicarTipoDiscoLote');
+
+        $this->assertNull($asset->fresh()->ram_id);
+        $this->assertNull($asset->fresh()->tipo_disco_id);
+        $this->assertTrue($validadoAntes->fresh()->estaValidadoFisicamente());
+        $this->assertSame(0, \Modules\GestionTI\Models\AssetValidationLog::count());
+        $this->assertSame(0, \Modules\GestionTI\Models\AssetCompliance::count());
+        $this->assertSame(0, Validador::count(), 'No se crea un validador automáticamente.');
+    }
+
+    public function test_an_inactive_validador_cannot_validate_either(): void
+    {
+        $usuario = $this->actingUser();
+        $this->actingAs($usuario);
+        Validador::where('user_id', $usuario->id)->update(['activo' => false]);
+
+        $asset = $this->asset('X-3');
+
+        Livewire::test(ValidacionActivos::class)->call('openEdit', $asset->id)->assertSet('showModal', false);
+
+        $this->expectException(\Modules\GestionTI\Support\Validacion\UsuarioSinValidadorException::class);
+        app(\Modules\GestionTI\Support\Validacion\RegistradorValidacion::class)
+            ->registrar($asset, ['ram_id' => null], 'captura', true, $usuario);
+    }
+
+    public function test_the_screen_warns_a_user_who_is_not_a_validador_and_shows_the_error_on_action(): void
+    {
+        $this->actingAs($this->usuarioSinValidador());
+
+        $asset = $this->asset('X-4');
+
+        Livewire::test(ValidacionActivos::class)
+            ->assertSee('no está dado de alta como validador')
+            ->assertSet('showModal', false)
+            ->call('openEdit', $asset->id)
+            ->assertSet('showModal', false)
+            ->assertSee('Tu usuario no está dado de alta como validador. Pide que te den de alta');
+    }
+
+    public function test_a_validador_user_does_not_see_the_warning(): void
+    {
+        $this->actingAs($this->actingUser());
+
+        Livewire::test(ValidacionActivos::class)->assertDontSee('no está dado de alta como validador');
     }
 
     public function test_saving_without_changes_and_without_validating_registers_nothing(): void
@@ -486,6 +571,7 @@ class ValidacionActivosTest extends TestCase
         $primero = $this->actingUser();
         $segundo = User::factory()->create(['is_active' => true, 'name' => 'Segundo Usuario']);
         $segundo->assignRole('Almacén/TI');
+        Validador::create(['nombre' => 'Segundo Usuario', 'user_id' => $segundo->id, 'activo' => true]);
 
         $asset = $this->asset('G-6');
 
@@ -495,7 +581,7 @@ class ValidacionActivosTest extends TestCase
         $this->actingAs($segundo);
         Livewire::test(ValidacionActivos::class)->call('openEdit', $asset->id)->set('form.ram_id', Ram::create(['nombre' => '16 GB'])->id)->call('save');
 
-        $validadorSegundo = \Modules\GestionTI\Models\Validador::where('user_id', $segundo->id)->firstOrFail();
+        $validadorSegundo = Validador::where('user_id', $segundo->id)->firstOrFail();
         $this->assertSame($validadorSegundo->id, \Modules\GestionTI\Models\AssetCompliance::where('asset_id', $asset->id)->value('validado_por_id'));
         $this->assertSame(2, \Modules\GestionTI\Models\AssetValidationLog::where('asset_id', $asset->id)->count());
         $this->assertEqualsCanonicalizing(

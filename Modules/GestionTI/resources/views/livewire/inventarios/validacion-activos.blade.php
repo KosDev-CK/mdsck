@@ -11,7 +11,18 @@
         @if (session('status'))
             <x-ui.toast variant="success">{{ session('status') }}</x-ui.toast>
         @endif
+
+        @if (session('error'))
+            <x-ui.toast variant="error">{{ session('error') }}</x-ui.toast>
+        @endif
     </x-ui.toast-group>
+
+    @unless ($puedeValidar)
+        <x-ui.alert variant="warning" class="mb-4">
+            Tu usuario no está dado de alta como validador, así que puedes consultar esta pantalla pero no validar ni cambiar activos.
+            Pide que te den de alta en Catálogos de Inventario → Validador, en el campo "Usuario del sistema".
+        </x-ui.alert>
+    @endunless
 
     @php
         $faltas = \Modules\GestionTI\Livewire\Inventarios\ValidacionActivos::FALTAS;
