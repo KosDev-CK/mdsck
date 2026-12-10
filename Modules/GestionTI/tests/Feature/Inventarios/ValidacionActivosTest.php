@@ -100,7 +100,7 @@ class ValidacionActivosTest extends TestCase
         $this->assertArrayHasKey('proceso', AyudaCatalog::contenido('validacion-activos'));
     }
 
-    public function test_lists_only_computo_assets_with_pending_data_by_default_and_never_monitors(): void
+    public function test_lists_all_computo_assets_by_default_and_never_monitors(): void
     {
         $this->actingAs($this->actingUser());
 
@@ -108,11 +108,13 @@ class ValidacionActivosTest extends TestCase
         $this->completo('KOS-LAPTOP-000002'); // completo
         $this->asset('KOS-MONITOR-000001', [], 'Monitor'); // no lleva ficha técnica
 
-        $componente = Livewire::test(ValidacionActivos::class);
-        $this->assertSame(['KOS-LAPTOP-000001'], $this->codigosVisibles($componente));
-
-        $componente->set('estadoFilter', 'todos');
+        // Por defecto se ven todos los equipos de cómputo (los monitores nunca).
+        $componente = Livewire::test(ValidacionActivos::class)->assertSet('estadoFilter', 'todos');
         $this->assertEqualsCanonicalizing(['KOS-LAPTOP-000001', 'KOS-LAPTOP-000002'], $this->codigosVisibles($componente));
+
+        // "Con datos pendientes" deja solo los incompletos.
+        $componente->set('estadoFilter', 'pendientes');
+        $this->assertSame(['KOS-LAPTOP-000001'], $this->codigosVisibles($componente));
     }
 
     public function test_summary_counts_pending_validated_and_missing_per_field(): void
@@ -775,7 +777,7 @@ class ValidacionActivosTest extends TestCase
         Livewire::test(ValidacionActivos::class)->call('validarRapido', $monitor->id);
     }
 
-    public function test_the_quick_validate_icon_only_shows_for_assets_with_complete_data(): void
+    public function test_the_quick_validate_icon_is_active_only_for_assets_with_complete_data_and_disabled_otherwise(): void
     {
         $this->actingAs($this->actingUser());
 
@@ -784,7 +786,9 @@ class ValidacionActivosTest extends TestCase
 
         $html = Livewire::test(ValidacionActivos::class)->set('estadoFilter', 'todos')->html();
 
-        $this->assertSame(1, substr_count($html, 'validarRapido('), 'Solo el activo completo lleva el icono de validar sin cambios.');
+        $this->assertSame(1, substr_count($html, 'validarRapido('), 'Solo el activo completo puede disparar la validación sin cambios.');
         $this->assertStringContainsString('Validar sin cambios', $html);
+        // El incompleto muestra el icono deshabilitado (y se explica por qué) en vez de esconderlo.
+        $this->assertStringContainsString('primero completa los datos que faltan', $html);
     }
 }

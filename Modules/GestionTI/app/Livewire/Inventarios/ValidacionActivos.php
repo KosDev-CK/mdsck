@@ -52,7 +52,7 @@ class ValidacionActivos extends Component
 
     public string $search = '';
 
-    public string $estadoFilter = 'pendientes';
+    public string $estadoFilter = 'todos';
 
     public string $faltaFilter = '';
 
