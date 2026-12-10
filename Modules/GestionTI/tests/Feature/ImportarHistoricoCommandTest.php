@@ -395,6 +395,7 @@ class ImportarHistoricoCommandTest extends TestCase
 
         // Un usuario cambia SN001 desde "Validación de Activos": queda como último que lo actualizó.
         $usuario = \App\Models\User::factory()->create(['is_active' => true, 'name' => 'Validador Portal']);
+        \Modules\GestionTI\Models\Validador::create(['nombre' => 'Validador Portal', 'user_id' => $usuario->id, 'activo' => true]);
         app(\Modules\GestionTI\Support\Validacion\RegistradorValidacion::class)->registrar(
             $sn001,
             ['ram_id' => \Modules\GestionTI\Models\Ram::create(['nombre' => '64 GB'])->id],

@@ -16,6 +16,7 @@ use Modules\GestionTI\Models\TipoDisco;
 use Modules\GestionTI\Models\TipoEquipo;
 use Modules\GestionTI\Models\Ubicacion;
 use Modules\GestionTI\Support\Validacion\RegistradorValidacion;
+use Modules\GestionTI\Support\Validacion\UsuarioSinValidadorException;
 
 /**
  * Validación física de la ficha técnica de los activos de cómputo: completar o
@@ -187,8 +188,24 @@ class ValidacionActivos extends Component
 
     // ---------------------------------------------------------------- captura / validación
 
+    /** Solo quien ya está dado de alta (y activo) como Validador puede validar o cambiar activos. */
+    private function exigirValidador(): bool
+    {
+        if (app(RegistradorValidacion::class)->puedeValidar(auth()->user())) {
+            return true;
+        }
+
+        session()->flash('error', (new UsuarioSinValidadorException())->getMessage());
+
+        return false;
+    }
+
     public function openEdit(int $id): void
     {
+        if (! $this->exigirValidador()) {
+            return;
+        }
+
         $asset = $this->computoQuery()->findOrFail($id);
 
         $this->editingId = $asset->id;
@@ -214,6 +231,10 @@ class ValidacionActivos extends Component
 
     public function save(): void
     {
+        if (! $this->exigirValidador()) {
+            return;
+        }
+
         $this->validate([
             'form.procesador_id' => 'nullable|exists:procesadores,id',
             'form.ram_id' => 'nullable|exists:rams,id',
@@ -258,6 +279,10 @@ class ValidacionActivos extends Component
     /** Devuelve el activo a "sin validar": la importación del Excel vuelve a poder actualizar su ficha técnica. */
     public function quitarValidacion(int $id): void
     {
+        if (! $this->exigirValidador()) {
+            return;
+        }
+
         $asset = $this->computoQuery()->findOrFail($id);
 
         app(RegistradorValidacion::class)->registrar($asset, [], RegistradorValidacion::ACCION_QUITAR_VALIDACION);
@@ -304,6 +329,10 @@ class ValidacionActivos extends Component
      */
     public function aplicarTipoDiscoLote(): void
     {
+        if (! $this->exigirValidador()) {
+            return;
+        }
+
         $this->validate([
             'bulkTipoDiscoId' => 'required|exists:tipos_disco,id',
             'selected' => 'required|array|min:1',
@@ -359,6 +388,7 @@ class ValidacionActivos extends Component
         return view('gestionti::livewire.inventarios.validacion-activos', [
             'records' => $records,
             'historialAsset' => $historialAsset,
+            'puedeValidar' => app(RegistradorValidacion::class)->puedeValidar(auth()->user()),
             'historial' => $historialAsset
                 ? $historialAsset->validationLogs()->limit(100)->get()
                 : collect(),

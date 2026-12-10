@@ -21,7 +21,8 @@ use Modules\GestionTI\Models\Validador;
  *  1. actualiza la ficha técnica del activo (y, si se marca, la validación física);
  *  2. deja en `asset_compliances` los campos "Fecha de Validación" (`fecha_validacion`) y
  *     "Validado por" (`validado_por_id`) con la fecha de hoy y el Validador del usuario
- *     logueado: siempre reflejan al ÚLTIMO que actualizó el activo;
+ *     logueado: siempre reflejan al ÚLTIMO que actualizó el activo. Solo puede hacerlo un
+ *     usuario que ya esté dado de alta (y activo) como Validador;
  *  3. graba una fila en la bitácora `asset_validation_logs` con el usuario y los cambios
  *     (antes → después, con nombres legibles).
  * Todo en una transacción: o se graba todo o nada.
@@ -53,9 +54,8 @@ class RegistradorValidacion
     ];
 
     /**
-     * El Validador (catálogo) que corresponde al usuario: el que ya tenga ese `user_id`
-     * o, si todavía no tiene, uno nuevo con su nombre — así "Validado por" siempre queda
-     * con el identificador del usuario que validó.
+     * El Validador (catálogo) activo que corresponde al usuario (su `user_id`), o null si
+     * no está dado de alta: solo quien ya es validador puede validar. No se crea uno solo.
      */
     public function validadorDe(?User $user): ?Validador
     {
@@ -63,20 +63,30 @@ class RegistradorValidacion
             return null;
         }
 
-        return Validador::firstOrCreate(
-            ['user_id' => $user->id],
-            ['nombre' => $user->name, 'activo' => true]
-        );
+        return Validador::where('user_id', $user->id)->where('activo', true)->first();
+    }
+
+    public function puedeValidar(?User $user): bool
+    {
+        return $this->validadorDe($user) !== null;
     }
 
     /**
      * @param  array<string, mixed>  $nuevos  campo => id del catálogo (o null / '' para vaciar); solo se tocan los campos presentes
      * @return AssetValidationLog|null  null si no había nada que registrar (sin cambios y sin validar)
+     *
+     * @throws UsuarioSinValidadorException si el usuario no está dado de alta (y activo) como Validador
      */
     public function registrar(Asset $asset, array $nuevos, string $accion, bool $marcarFisico = false, ?User $user = null): ?AssetValidationLog
     {
         $user ??= auth()->user();
         $quitar = $accion === self::ACCION_QUITAR_VALIDACION;
+
+        $validador = $this->validadorDe($user);
+
+        if ($validador === null) {
+            throw new UsuarioSinValidadorException();
+        }
 
         $cambios = [];
         $datos = [];
@@ -105,9 +115,7 @@ class RegistradorValidacion
             return null;
         }
 
-        return DB::transaction(function () use ($asset, $datos, $cambios, $accion, $marcarFisico, $quitar, $user) {
-            $validador = $this->validadorDe($user);
-
+        return DB::transaction(function () use ($asset, $datos, $cambios, $accion, $marcarFisico, $quitar, $user, $validador) {
             if ($marcarFisico) {
                 $datos['validacion_fisica_at'] = now();
                 $datos['validacion_fisica_por_user_id'] = $user?->id;
@@ -125,15 +133,15 @@ class RegistradorValidacion
             // "Fecha de Validación" / "Validado por": siempre el último que actualizó el activo.
             AssetCompliance::updateOrCreate(
                 ['asset_id' => $asset->id],
-                ['fecha_validacion' => now()->toDateString(), 'validado_por_id' => $validador?->id]
+                ['fecha_validacion' => now()->toDateString(), 'validado_por_id' => $validador->id]
             );
 
             return AssetValidationLog::create([
                 'asset_id' => $asset->id,
                 'user_id' => $user?->id,
                 'usuario_nombre' => $user?->name,
-                'validador_id' => $validador?->id,
-                'validador_nombre' => $validador?->nombre,
+                'validador_id' => $validador->id,
+                'validador_nombre' => $validador->nombre,
                 'accion' => $accion,
                 'validacion_fisica' => $marcarFisico,
                 'cambios' => $cambios === [] ? null : $cambios,
