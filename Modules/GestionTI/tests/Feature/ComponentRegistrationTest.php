@@ -23,6 +23,7 @@ use Modules\GestionTI\Livewire\Inventarios\FichaActivo\Show as FichaActivoShow;
 use Modules\GestionTI\Livewire\Inventarios\Mantenimientos;
 use Modules\GestionTI\Livewire\Inventarios\RegistroManual;
 use Modules\GestionTI\Livewire\Inventarios\Stock;
+use Modules\GestionTI\Livewire\Inventarios\RenovacionTecnologica;
 use Modules\GestionTI\Livewire\Inventarios\ValidacionActivos;
 use Modules\GestionTI\Livewire\MesaServicio\EbsRequisiciones;
 use Modules\GestionTI\Livewire\MesaServicio\SolicitudesSic;
@@ -63,6 +64,7 @@ class ComponentRegistrationTest extends TestCase
             ['gestionti.registro-manual', RegistroManual::class],
             ['gestionti.mantenimientos', Mantenimientos::class],
             ['gestionti.validacion-activos', ValidacionActivos::class],
+            ['gestionti.renovacion-tecnologica', RenovacionTecnologica::class],
             ['gestionti.ficha-activo.buscar', FichaActivoBuscar::class],
             ['gestionti.ficha-activo.show', FichaActivoShow::class],
             ['gestionti.presupuesto-proyectos.manage', PresupuestoProyectosManage::class],

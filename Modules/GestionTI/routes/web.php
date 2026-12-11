@@ -29,6 +29,7 @@ use Modules\GestionTI\Livewire\Inventarios\FichaActivo\Show as FichaActivoShow;
 use Modules\GestionTI\Livewire\Inventarios\Mantenimientos;
 use Modules\GestionTI\Livewire\Inventarios\RegistroManual;
 use Modules\GestionTI\Livewire\Inventarios\Stock as StockScreen;
+use Modules\GestionTI\Livewire\Inventarios\RenovacionTecnologica;
 use Modules\GestionTI\Livewire\Inventarios\ValidacionActivos;
 use Modules\GestionTI\Livewire\MesaServicio\EbsRequisiciones;
 use Modules\GestionTI\Livewire\MesaServicio\SolicitudesSic;
@@ -117,6 +118,10 @@ Route::middleware(['auth', 'permission:screens.gestionti-asignaciones.manage'])-
 
 Route::middleware(['auth', 'permission:screens.gestionti-stock.manage'])->group(function () {
     Route::get('/stock', StockScreen::class)->name('gestionti.stock.index');
+});
+
+Route::middleware(['auth', 'permission:screens.gestionti-renovacion-tecnologica.manage'])->group(function () {
+    Route::get('/renovacion-tecnologica', RenovacionTecnologica::class)->name('gestionti.renovacion-tecnologica.index');
 });
 
 Route::middleware(['auth', 'permission:screens.gestionti-validacion-activos.manage'])->group(function () {

@@ -30,7 +30,7 @@ class AyudaPdfControllerTest extends TestCase
             'ebs-requisiciones', 'solicitudes-proveedor', 'recepciones', 'asignaciones',
             'presupuestos-proyecto', 'facturas', 'stock', 'registro-manual',
             'mantenimientos', 'ficha-activo', 'tipos-aviso', 'avisos-historial',
-            'almacenamiento-documentos', 'entregas-internas',
+            'almacenamiento-documentos', 'entregas-internas', 'renovacion-tecnologica',
         ];
 
         foreach ($slugs as $slug) {

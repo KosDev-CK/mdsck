@@ -243,6 +243,16 @@ class GestionTIDatabaseSeeder extends Seeder
                 'order' => 36,
             ],
             [
+                'slug' => 'gestionti-renovacion-tecnologica',
+                'module' => 'GestionTI',
+                'group_label' => 'Inventarios',
+                'name' => 'Renovación Tecnológica',
+                'route_name' => 'gestionti.renovacion-tecnologica.index',
+                'permission_name' => 'screens.gestionti-renovacion-tecnologica.manage',
+                'icon' => 'arrow-path',
+                'order' => 37,
+            ],
+            [
                 'slug' => 'gestionti-tipos-aviso',
                 'module' => 'GestionTI',
                 'group_label' => 'General',
