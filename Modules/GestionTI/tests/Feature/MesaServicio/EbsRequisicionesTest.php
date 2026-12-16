@@ -1038,4 +1038,44 @@ class EbsRequisicionesTest extends TestCase
             ->assertSee('Zurich')
             ->assertSee('CEDA');
     }
+
+    public function test_the_solicitud_proveedor_detail_highlights_the_consulted_sic_without_prices(): void
+    {
+        $this->actingAs($this->actingUser());
+
+        $vendor = Proveedor::create(['razon_social' => 'Proveedor SA', 'nombre_comercial' => 'Proveedor']);
+        $consultada = EbsRequisition::create(['requisition_header_id' => random_int(1000000, 9999999), 'code' => 'SIC-CONSULTADA', 'status' => 'APPROVED']);
+        $otra = EbsRequisition::create(['requisition_header_id' => random_int(1000000, 9999999), 'code' => 'SIC-OTRA', 'status' => 'APPROVED']);
+
+        $solicitud = SolicitudProveedor::create([
+            'folio' => 'SP-FOCO-001', 'vendor_id' => $vendor->id, 'fecha_solicitud' => '2026-12-16',
+            'tipo_solicitud' => 'regular', 'estatus' => SolicitudProveedor::ESTATUS_SOLICITADA,
+        ]);
+        $solicitud->lineas()->create(['descripcion_libre' => 'Articulo de otra SIC', 'cantidad_solicitada' => 1, 'ebs_requisition_id' => $otra->id, 'precio_unitario_cotizado' => 999]);
+        $solicitud->lineas()->create(['descripcion_libre' => 'Articulo de la SIC consultada', 'cantidad_solicitada' => 2, 'ebs_requisition_id' => $consultada->id]);
+
+        // Por defecto se ven TODAS las líneas, con la SIC consultada resaltada.
+        $componente = Livewire::test(EbsRequisiciones::class)
+            ->call('openSolicitudProveedor', $solicitud->id, $consultada->id)
+            ->assertSee('Articulo de la SIC consultada')
+            ->assertSee('Articulo de otra SIC')
+            ->assertSee('SIC-CONSULTADA')
+            ->assertSee('SIC-OTRA')
+            ->assertSee('Esta SIC')
+            ->assertSee('Solo las líneas de esta SIC')
+            ->assertDontSee('Precio unitario')
+            ->assertDontSee('999');
+
+        // Con la casilla opcional encendida solo quedan las de esta SIC.
+        $componente->set('soloEstaSic', true)
+            ->assertSee('Articulo de la SIC consultada')
+            ->assertDontSee('Articulo de otra SIC');
+
+        // Sin SIC de origen (abierto sin contexto) se ven todas, sin resaltar.
+        Livewire::test(EbsRequisiciones::class)
+            ->call('openSolicitudProveedor', $solicitud->id)
+            ->assertSee('Articulo de otra SIC')
+            ->assertSee('Articulo de la SIC consultada')
+            ->assertDontSee('Esta SIC');
+    }
 }

@@ -154,7 +154,7 @@
                     </td>
                     <td class="py-2">
                         @if ($lineaAsignada)
-                            <button type="button" wire:click="openSolicitudProveedor({{ $lineaAsignada->solicitud_id }})" class="text-sm text-primary hover:underline">
+                            <button type="button" wire:click="openSolicitudProveedor({{ $lineaAsignada->solicitud_id }}, {{ $record->id }})" class="text-sm text-primary hover:underline">
                                 {{ $lineaAsignada->solicitud->folio }}
                             </button>
                         @else
@@ -357,17 +357,40 @@
                 </dl>
 
                 <div>
-                    <h4 class="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-2">Líneas</h4>
+                    <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                        <h4 class="text-sm font-semibold text-gray-900 dark:text-gray-100">
+                            Líneas
+                            <span class="font-normal text-gray-500 dark:text-gray-400">({{ count($lineasSolicitudProveedor) }} de {{ $solicitudProveedorDetalle->lineas->count() }})</span>
+                        </h4>
+                        @if ($solicitudProveedorOrigenEbsId && collect($lineasSolicitudProveedor)->contains('esta', true))
+                            <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                                <input type="checkbox" wire:model.live="soloEstaSic" class="rounded border-gray-300 text-primary focus:ring-primary dark:bg-gray-800 dark:border-gray-700">
+                                Solo las líneas de esta SIC
+                            </label>
+                        @endif
+                    </div>
                     @if ($solicitudProveedorDetalle->lineas->isEmpty())
                         <p class="text-sm text-gray-500 dark:text-gray-400">Sin líneas registradas.</p>
                     @else
-                        <x-ui.table :headers="['Artículo', 'Cantidad', 'Lugar de entrega', 'Precio unitario']">
-                            @foreach ($solicitudProveedorDetalle->lineas as $linea)
-                                <tr wire:key="sp-detalle-linea-{{ $linea->id }}" class="border-b border-gray-50 dark:border-gray-800">
+                        <x-ui.table :headers="['SIC', 'Artículo', 'Cantidad', 'Lugar de entrega']">
+                            @php $primeraResaltada = collect($lineasSolicitudProveedor)->firstWhere('esta', true)['linea']->id ?? null; @endphp
+                            @foreach ($lineasSolicitudProveedor as $fila)
+                                @php $linea = $fila['linea']; @endphp
+                                {{-- La primera línea resaltada se centra sola en la ventana, para encontrarla aunque la solicitud traiga muchas líneas. --}}
+                                <tr
+                                    wire:key="sp-detalle-linea-{{ $linea->id }}"
+                                    class="border-b border-gray-50 dark:border-gray-800 {{ $fila['esta'] ? 'bg-primary/10' : '' }}"
+                                    @if ($linea->id === $primeraResaltada) x-data x-init="$nextTick(() => $el.scrollIntoView({ block: 'center' }))" @endif
+                                >
+                                    <td class="py-2 font-medium text-gray-900 dark:text-gray-100">
+                                        {{ $linea->folioSicDisplay() ?? '—' }}
+                                        @if ($fila['esta'])
+                                            <x-ui.badge color="indigo">Esta SIC</x-ui.badge>
+                                        @endif
+                                    </td>
                                     <td class="py-2 text-gray-900 dark:text-gray-100">{{ $linea->articulo?->descripcion ?? $linea->descripcion_libre ?? '—' }}</td>
                                     <td class="py-2 text-gray-500 dark:text-gray-400">{{ $linea->cantidad_solicitada }}</td>
                                     <td class="py-2 text-gray-500 dark:text-gray-400">{{ $linea->lugarEntrega?->nombre ?? '—' }}</td>
-                                    <td class="py-2 text-gray-500 dark:text-gray-400">{{ $linea->precio_unitario_cotizado ?? '—' }}</td>
                                 </tr>
                             @endforeach
                         </x-ui.table>

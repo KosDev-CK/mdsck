@@ -63,7 +63,7 @@
                     <dd class="text-gray-900 dark:text-gray-100">
                         @if ($lineaAsignadaDetalle)
                             @if ($mostrarLinkSolicitudProveedor)
-                                <button type="button" wire:click="openSolicitudProveedor({{ $lineaAsignadaDetalle->solicitud_id }})" class="text-primary hover:underline">
+                                <button type="button" wire:click="openSolicitudProveedor({{ $lineaAsignadaDetalle->solicitud_id }}, {{ $detalle->id }})" class="text-primary hover:underline">
                                     {{ $lineaAsignadaDetalle->solicitud->folio }}
                                 </button>
                             @else

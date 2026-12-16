@@ -124,6 +124,16 @@ class EbsRequisiciones extends Component
     public ?int $solicitudProveedorDetalleId = null;
 
     /**
+     * Requisición de EBS desde la que se abrió el detalle de la Solicitud a
+     * Proveedor: sus líneas se RESALTAN dentro de la lista completa (en su
+     * mismo orden), y con `$soloEstaSic` (casilla opcional "Solo las líneas
+     * de esta SIC") son las únicas que se listan.
+     */
+    public ?int $solicitudProveedorOrigenEbsId = null;
+
+    public bool $soloEstaSic = false;
+
+    /**
      * Memo de `ebsDirectoElegibleIds()` — ver ese método para el porqué (se
      * invoca varias veces dentro de un mismo ciclo de `render()`).
      *
@@ -362,16 +372,48 @@ class EbsRequisiciones extends Component
      * el link de navegación que había antes. Sin ninguna acción dentro, solo
      * consulta.
      */
-    public function openSolicitudProveedor(int $id): void
+    public function openSolicitudProveedor(int $id, int $ebsRequisitionId = 0): void
     {
         $this->solicitudProveedorDetalleId = $id;
+        $this->solicitudProveedorOrigenEbsId = $ebsRequisitionId ?: null;
+        $this->soloEstaSic = false;
         $this->showSolicitudProveedorModal = true;
+    }
+
+    /**
+     * Líneas a mostrar en el detalle de la Solicitud a Proveedor, cada una con
+     * si pertenece a la SIC consultada (la requisición de la fila desde la que
+     * se abrió, ya sea directa o a través de su SIC local vinculada): esas se
+     * resaltan y, con "Solo las líneas de esta SIC", son las únicas.
+     *
+     * @return array<int, array{linea: \Modules\GestionTI\Models\SolicitudProveedorLinea, esta: bool}>
+     */
+    private function lineasDelDetalle(?SolicitudProveedor $solicitud): array
+    {
+        if (! $solicitud) {
+            return [];
+        }
+
+        $origen = $this->solicitudProveedorOrigenEbsId;
+
+        $lineas = $solicitud->lineas->map(fn ($linea) => [
+            'linea' => $linea,
+            'esta' => $origen !== null
+                && ((int) $linea->ebs_requisition_id === $origen || (int) $linea->sic?->ebs_requisition_id === $origen),
+        ]);
+
+        if ($origen !== null && $this->soloEstaSic && $lineas->contains('esta', true)) {
+            $lineas = $lineas->where('esta', true);
+        }
+
+        return $lineas->values()->all();
     }
 
     public function closeSolicitudProveedor(): void
     {
         $this->showSolicitudProveedorModal = false;
         $this->solicitudProveedorDetalleId = null;
+        $this->solicitudProveedorOrigenEbsId = null;
     }
 
     /**
@@ -577,7 +619,7 @@ class EbsRequisiciones extends Component
         $entregasLinea = $atencion ? $this->entregasPorLinea($atencion) : [];
 
         $solicitudProveedorDetalle = $this->showSolicitudProveedorModal
-            ? SolicitudProveedor::with(['vendor', 'lineas.articulo', 'lineas.sic', 'lineas.lugarEntrega'])->find($this->solicitudProveedorDetalleId)
+            ? SolicitudProveedor::with(['vendor', 'lineas.articulo', 'lineas.sic', 'lineas.ebsRequisition.lines', 'lineas.lugarEntrega'])->find($this->solicitudProveedorDetalleId)
             : null;
 
         $solicitudOptions = collect();
@@ -612,6 +654,7 @@ class EbsRequisiciones extends Component
         return view('gestionti::livewire.mesa-servicio.ebs-requisiciones', [
             'records' => $records,
             'solicitudProveedorDetalle' => $solicitudProveedorDetalle,
+            'lineasSolicitudProveedor' => $this->lineasDelDetalle($solicitudProveedorDetalle),
             'elegibleSicIds' => $elegibleSicIds,
             'elegibleEbsIds' => $elegibleEbsIds,
             'estatusOptions' => EbsRequisition::query()->whereNotNull('status')->distinct()->orderBy('status')->pluck('status'),
