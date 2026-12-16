@@ -1017,4 +1017,25 @@ class EbsRequisicionesTest extends TestCase
             ->call('openAtencion', $pendiente->id)
             ->assertSet('showAtencionModal', false);
     }
+
+    public function test_the_solicitud_proveedor_detail_shows_the_lugar_de_entrega_of_each_line(): void
+    {
+        $this->actingAs($this->actingUser());
+
+        $zurich = \Modules\GestionTI\Models\LugarEntrega::create(['nombre' => 'Zurich', 'activo' => true]);
+        $ceda = \Modules\GestionTI\Models\LugarEntrega::create(['nombre' => 'CEDA', 'activo' => true]);
+        $vendor = Proveedor::create(['razon_social' => 'Proveedor SA', 'nombre_comercial' => 'Proveedor']);
+        $solicitud = SolicitudProveedor::create([
+            'folio' => 'SP-LUGAR-001', 'vendor_id' => $vendor->id, 'fecha_solicitud' => '2026-12-16',
+            'tipo_solicitud' => 'regular', 'estatus' => SolicitudProveedor::ESTATUS_SOLICITADA,
+        ]);
+        $solicitud->lineas()->create(['descripcion_libre' => 'Equipo uno', 'cantidad_solicitada' => 1, 'lugar_entrega_id' => $zurich->id]);
+        $solicitud->lineas()->create(['descripcion_libre' => 'Equipo dos', 'cantidad_solicitada' => 2, 'lugar_entrega_id' => $ceda->id]);
+
+        Livewire::test(EbsRequisiciones::class)
+            ->call('openSolicitudProveedor', $solicitud->id)
+            ->assertSee('Lugar de entrega')
+            ->assertSee('Zurich')
+            ->assertSee('CEDA');
+    }
 }

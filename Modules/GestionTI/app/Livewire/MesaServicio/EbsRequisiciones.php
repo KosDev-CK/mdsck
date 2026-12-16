@@ -577,7 +577,7 @@ class EbsRequisiciones extends Component
         $entregasLinea = $atencion ? $this->entregasPorLinea($atencion) : [];
 
         $solicitudProveedorDetalle = $this->showSolicitudProveedorModal
-            ? SolicitudProveedor::with(['vendor', 'lineas.articulo', 'lineas.sic'])->find($this->solicitudProveedorDetalleId)
+            ? SolicitudProveedor::with(['vendor', 'lineas.articulo', 'lineas.sic', 'lineas.lugarEntrega'])->find($this->solicitudProveedorDetalleId)
             : null;
 
         $solicitudOptions = collect();

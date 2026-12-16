@@ -361,11 +361,12 @@
                     @if ($solicitudProveedorDetalle->lineas->isEmpty())
                         <p class="text-sm text-gray-500 dark:text-gray-400">Sin líneas registradas.</p>
                     @else
-                        <x-ui.table :headers="['Artículo', 'Cantidad', 'Precio unitario']">
+                        <x-ui.table :headers="['Artículo', 'Cantidad', 'Lugar de entrega', 'Precio unitario']">
                             @foreach ($solicitudProveedorDetalle->lineas as $linea)
                                 <tr wire:key="sp-detalle-linea-{{ $linea->id }}" class="border-b border-gray-50 dark:border-gray-800">
                                     <td class="py-2 text-gray-900 dark:text-gray-100">{{ $linea->articulo?->descripcion ?? $linea->descripcion_libre ?? '—' }}</td>
                                     <td class="py-2 text-gray-500 dark:text-gray-400">{{ $linea->cantidad_solicitada }}</td>
+                                    <td class="py-2 text-gray-500 dark:text-gray-400">{{ $linea->lugarEntrega?->nombre ?? '—' }}</td>
                                     <td class="py-2 text-gray-500 dark:text-gray-400">{{ $linea->precio_unitario_cotizado ?? '—' }}</td>
                                 </tr>
                             @endforeach
