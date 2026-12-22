@@ -59,7 +59,7 @@
     <x-ui.card padding="p-5">
         <h2 class="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-1">Correos sueltos</h2>
         <p class="text-xs text-gray-500 dark:text-gray-400 mb-4">
-            Destinatarios adicionales sin cuenta en el sistema, para avisos de cierre diario/mensual.
+            Destinatarios adicionales sin cuenta en el sistema, para avisos de cierre diario/semanal/mensual.
         </p>
 
         <form wire:submit="addEmail" class="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 items-end mb-4">

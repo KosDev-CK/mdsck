@@ -268,3 +268,15 @@ Se agregó el sistema de "ayuda en pantalla" (botón "?" en el topbar + modal + 
 5. **Criterio de exclusión en el cálculo de cumplimiento**: un ticket sin `SdpSlaDefinition` aplicable (ninguna definición específica activa para su prioridad, y sin catch-all activo tampoco), o que todavía no tiene el timestamp necesario (`responded_time` para primera respuesta, `resolved_time ?? completed_time` para resolución), se excluye completamente de ese numerador/denominador — no se cuenta ni a favor ni en contra, en vez de contarlo como incumplimiento. Esto evita que un ticket todavía abierto (sin resolver) o de una prioridad sin definición configurada distorsione el `%` de cumplimiento hacia abajo artificialmente.
 6. **Badge "rose" pedido en el encargo para el estado "Vencido" no existe en `x-ui.badge`** (`resources/views/components/ui/badge.blade.php` solo define `gray`/`indigo`/`emerald`/`amber`/`red`/`info` — no se tocó ese archivo, es sistema de diseño fuera de alcance de este trabajo). Se usó `color="red"` (mapea al token `danger`) en su lugar, que es el equivalente semántico más cercano ya disponible.
 7. **`?int` en vez de `?string` para los campos numéricos de los formularios de alta/edición** — no estaba explícito en el encargo, pero es necesario para que `'nullable|integer'` funcione correctamente contra un input vacío (ver "Hecho" arriba) — mismo patrón ya usado por `App\Livewire\Connections\Manage`, no una convención nueva inventada para este módulo.
+
+## Cierre semanal y pestañas en Reportes (2026-12-22)
+
+**Hecho:**
+- **Comando `sdp:weekly-close {fecha?}`** (`Console\Commands\WeeklyCloseCommand`): cierra la semana de lunes a domingo (`Carbon::MONDAY`/`SUNDAY` explícitos, no dependen del locale). Sin argumento, la semana pasada completa; `fecha` (Y-m-d estricto, con `checkdate()`) es cualquier día de la semana a cerrar. `periodo` = el lunes. Incluye todo lo creado en la semana sin filtrar estado, más el backlog histórico al cierre del domingo; sin métrica de folios combinados. Regenerar una semana actualiza el registro existente. Excel en `mesa-servicio/reportes/semanal/{lunes}.xlsx`.
+- `filasExtraBacklog()` pasó de `MonthlyCloseCommand` al trait `GeneratesCierreReports`, sin cambios de comportamiento.
+- `SdpReport::TIPO_SEMANAL`, `scopeSemanales()` y `periodoLegible()` (fecha, rango o "Mes año" según el tipo).
+- `CierreSemanalGeneradoNotification`, mismos destinatarios que los otros cierres.
+- **Schedule**: lunes 00:10 (`weeklyOn(1, '00:10')`).
+- **Pantalla Reportes**: pestañas "Diario" / "Semanal" / "Cierre mensual", activa en la URL (`?tab=`), valor inválido cae en diario. Cada una con su descripción, estado vacío y tope de 100 propios.
+
+**A considerar:** el backlog de una semana regenerada a posteriori usa el estado **actual** de cada ticket (igual que el mensual), no el que tenía ese domingo.

@@ -155,35 +155,4 @@ class MonthlyCloseCommand extends Command
             ['Tickets combinados estimados', $resumen['estimado_combinados'] ?? 'N/D'],
         ];
     }
-
-    /**
-     * Fase 8 (Parte 5) — bloque adicional de la hoja "Resumen" con el
-     * backlog histórico (tickets aún pendientes al cierre del mes, sin
-     * importar en qué mes/año se crearon). Mismo mecanismo de $filasExtra
-     * ya usado por filasExtraFolios(), simplemente concatenado.
-     *
-     * @return array<int, array{0: string, 1: mixed}>
-     */
-    private function filasExtraBacklog(array $resumen): array
-    {
-        $filas = [
-            ['Backlog histórico (pendientes al cierre)', ''],
-            ['Total pendiente', $resumen['backlog_historico_total']],
-            ['', ''],
-            ['Backlog por técnico', ''],
-        ];
-
-        foreach ($resumen['backlog_historico_por_tecnico'] as $tecnico => $conteo) {
-            $filas[] = [$tecnico, $conteo];
-        }
-
-        $filas[] = ['', ''];
-        $filas[] = ['Backlog por categoría', ''];
-
-        foreach ($resumen['backlog_historico_por_categoria'] as $categoria => $conteo) {
-            $filas[] = [$categoria, $conteo];
-        }
-
-        return $filas;
-    }
 }

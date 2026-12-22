@@ -69,6 +69,79 @@ class IndexTest extends TestCase
         $this->assertSame([$reciente->id, $viejo->id], $reports->pluck('id')->all());
     }
 
+    public function test_each_tab_lists_only_its_own_type_of_report(): void
+    {
+        $diario = $this->reporte();
+        $semanal = $this->reporte(['tipo' => SdpReport::TIPO_SEMANAL, 'periodo' => '2026-12-07']);
+        $mensual = $this->reporte(['tipo' => SdpReport::TIPO_MENSUAL, 'periodo' => '2026-11-01']);
+
+        $this->actingAs($this->actingUser());
+
+        $component = Livewire::test(Index::class)->assertSet('tabActiva', 'diario');
+        $this->assertSame([$diario->id], $component->viewData('reports')->pluck('id')->all());
+
+        $component->call('setTab', 'semanal')
+            ->assertSee('07/12/2026 – 13/12/2026')
+            ->assertSee('cada lunes');
+        $this->assertSame([$semanal->id], $component->viewData('reports')->pluck('id')->all());
+
+        $component->call('setTab', 'mensual')->assertSee('Noviembre 2026');
+        $this->assertSame([$mensual->id], $component->viewData('reports')->pluck('id')->all());
+    }
+
+    public function test_the_active_tab_is_read_from_the_url(): void
+    {
+        $this->actingAs($this->actingUser());
+
+        Livewire::withQueryParams(['tab' => 'mensual'])
+            ->test(Index::class)
+            ->assertSet('tabActiva', 'mensual');
+    }
+
+    public function test_an_invalid_tab_falls_back_to_daily(): void
+    {
+        $this->actingAs($this->actingUser());
+
+        Livewire::withQueryParams(['tab' => 'anual'])
+            ->test(Index::class)
+            ->assertSet('tabActiva', 'diario')
+            ->call('setTab', 'semanal')
+            ->call('setTab', 'otra')
+            ->assertSet('tabActiva', 'diario')
+            ->set('tabActiva', 'manipulada')
+            ->assertSet('tabActiva', 'diario');
+    }
+
+    public function test_each_tab_has_its_own_empty_state_mentioning_its_command(): void
+    {
+        $this->actingAs($this->actingUser());
+
+        Livewire::test(Index::class)
+            ->assertSee('php artisan sdp:daily-close')
+            ->call('setTab', 'semanal')
+            ->assertSee('php artisan sdp:weekly-close')
+            ->assertDontSee('php artisan sdp:daily-close')
+            ->call('setTab', 'mensual')
+            ->assertSee('php artisan sdp:monthly-close');
+    }
+
+    public function test_the_limit_of_100_reports_applies_per_type(): void
+    {
+        $mensual = $this->reporte(['tipo' => SdpReport::TIPO_MENSUAL, 'periodo' => '2020-01-01']);
+
+        foreach (range(1, 101) as $dias) {
+            $this->reporte(['periodo' => today()->subDays($dias)->toDateString()]);
+        }
+
+        $this->actingAs($this->actingUser());
+
+        $component = Livewire::test(Index::class);
+        $this->assertCount(100, $component->viewData('reports'));
+
+        $component->call('setTab', 'mensual');
+        $this->assertSame([$mensual->id], $component->viewData('reports')->pluck('id')->all());
+    }
+
     public function test_it_downloads_the_stored_excel_file(): void
     {
         Storage::fake('local');

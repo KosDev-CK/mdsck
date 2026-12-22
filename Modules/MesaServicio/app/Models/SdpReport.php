@@ -4,10 +4,13 @@ namespace Modules\MesaServicio\Models;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Str;
 
 class SdpReport extends Model
 {
     public const TIPO_DIARIO = 'diario';
+
+    public const TIPO_SEMANAL = 'semanal';
 
     public const TIPO_MENSUAL = 'mensual';
 
@@ -32,9 +35,29 @@ class SdpReport extends Model
         return $query->where('tipo', self::TIPO_DIARIO);
     }
 
+    public function scopeSemanales(Builder $query): Builder
+    {
+        return $query->where('tipo', self::TIPO_SEMANAL);
+    }
+
     public function scopeMensuales(Builder $query): Builder
     {
         return $query->where('tipo', self::TIPO_MENSUAL);
+    }
+
+    /**
+     * Periodo para mostrar en pantalla según el tipo de cierre: la fecha
+     * (diario), el rango lunes–domingo (semanal, `periodo` es el lunes) o el
+     * mes y año (mensual). El locale 'es' se fija explícito para que no
+     * dependa del locale de la petición.
+     */
+    public function periodoLegible(): string
+    {
+        return match ($this->tipo) {
+            self::TIPO_SEMANAL => $this->periodo->format('d/m/Y').' – '.$this->periodo->copy()->addDays(6)->format('d/m/Y'),
+            self::TIPO_MENSUAL => Str::ucfirst($this->periodo->copy()->locale('es')->translatedFormat('F Y')),
+            default => $this->periodo->format('d/m/Y'),
+        };
     }
 
     /**

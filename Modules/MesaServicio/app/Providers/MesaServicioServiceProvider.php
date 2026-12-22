@@ -11,6 +11,7 @@ use Modules\MesaServicio\Console\Commands\SyncTechniciansCommand;
 use Modules\MesaServicio\Console\Commands\SyncTicketsCommand;
 use Modules\MesaServicio\Console\Commands\SyncTicketStatusesCommand;
 use Modules\MesaServicio\Console\Commands\TestConnectionCommand;
+use Modules\MesaServicio\Console\Commands\WeeklyCloseCommand;
 use Modules\MesaServicio\Livewire\Catalogos\CatalogosSdp;
 use Modules\MesaServicio\Livewire\Catalogos\Destinatarios;
 use Modules\MesaServicio\Livewire\Catalogos\GruposAnaliticos;
@@ -51,6 +52,7 @@ class MesaServicioServiceProvider extends ModuleServiceProvider
         SyncSitesCommand::class,
         SyncCatalogosCommand::class,
         DailyCloseCommand::class,
+        WeeklyCloseCommand::class,
         MonthlyCloseCommand::class,
     ];
 
@@ -148,6 +150,11 @@ class MesaServicioServiceProvider extends ModuleServiceProvider
         // sdp:sync-tickets de la noche para terminar de reflejar el día
         // completo antes de cortar el cierre.
         $schedule->command('sdp:daily-close')->dailyAt('00:05');
+
+        // Cierre semanal — procesa "la semana pasada completa" (lunes a
+        // domingo) por defecto (ver WeeklyCloseCommand). Corre los lunes a las
+        // 00:10, entre el cierre diario y el mensual.
+        $schedule->command('sdp:weekly-close')->weeklyOn(1, '00:10');
 
         // Cierre mensual (Fase 5) — procesa "el mes pasado completo" por
         // defecto (ver MonthlyCloseCommand). Corre el día 1 de cada mes a

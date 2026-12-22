@@ -19,8 +19,8 @@ use PhpOffice\PhpSpreadsheet\Writer\Xlsx as XlsxWriter;
 
 /**
  * Lógica compartida entre los cierres de Mesa de Servicio
- * (Console\Commands\DailyCloseCommand, Fase 4, y Console\Commands\MonthlyCloseCommand,
- * Fase 5): agrupación técnico/estado, generación del Excel de 2 hojas
+ * (Console\Commands\DailyCloseCommand, Fase 4, Console\Commands\MonthlyCloseCommand,
+ * Fase 5, y Console\Commands\WeeklyCloseCommand): agrupación técnico/estado, generación del Excel de 2 hojas
  * ("Resumen"/"Detalle"), persistencia idempotente del SdpReport, y el envío
  * mixto rol+correos sueltos. Extraído al escribir el segundo comando que lo
  * necesitaba casi idéntico — mismo criterio que
@@ -389,6 +389,37 @@ trait GeneratesCierreReports
             'backlog_historico_por_tecnico' => $porTecnico->all(),
             'backlog_historico_por_categoria' => $porCategoria->all(),
         ];
+    }
+
+    /**
+     * Fase 8 (Parte 5) — bloque adicional de la hoja "Resumen" con el
+     * backlog histórico (tickets aún pendientes al cierre del periodo, sin
+     * importar cuándo se crearon). Lo usan los cierres semanal y mensual vía
+     * el parámetro $filasExtra de generarExcelCierre().
+     *
+     * @return array<int, array{0: string, 1: mixed}>
+     */
+    protected function filasExtraBacklog(array $resumen): array
+    {
+        $filas = [
+            ['Backlog histórico (pendientes al cierre)', ''],
+            ['Total pendiente', $resumen['backlog_historico_total']],
+            ['', ''],
+            ['Backlog por técnico', ''],
+        ];
+
+        foreach ($resumen['backlog_historico_por_tecnico'] as $tecnico => $conteo) {
+            $filas[] = [$tecnico, $conteo];
+        }
+
+        $filas[] = ['', ''];
+        $filas[] = ['Backlog por categoría', ''];
+
+        foreach ($resumen['backlog_historico_por_categoria'] as $categoria => $conteo) {
+            $filas[] = [$categoria, $conteo];
+        }
+
+        return $filas;
     }
 
     /**
