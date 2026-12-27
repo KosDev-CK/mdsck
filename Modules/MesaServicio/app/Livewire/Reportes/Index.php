@@ -6,13 +6,15 @@ use Illuminate\Support\Facades\Storage;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Url;
 use Livewire\Component;
+use Modules\MesaServicio\Jobs\GenerarBacklogReporte;
 use Modules\MesaServicio\Models\SdpReport;
 
 /**
  * Historial de cierres (Fase 4) — solo lectura + descarga. La generación
  * real de cada reporte la hacen los comandos sdp:daily-close, sdp:weekly-close
  * y sdp:monthly-close (vía el scheduler), esta pantalla no dispara cierres
- * manuales. Cada tipo de cierre tiene su propia pestaña.
+ * manuales. Cada tipo de cierre tiene su propia pestaña. La pestaña Backlog es
+ * la excepción: su reporte se pide con un botón y se genera en cola.
  */
 #[Layout('layouts.app')]
 class Index extends Component
@@ -43,7 +45,23 @@ class Index extends Component
                 'descripcion' => 'El cierre mensual se genera automáticamente el día 1 y cubre el mes anterior completo, con folios combinados y backlog pendiente al cierre.',
                 'vacio' => 'El primer cierre mensual aparecerá aquí después de la primera corrida de php artisan sdp:monthly-close.',
             ],
+            SdpReport::TIPO_BACKLOG => [
+                'etiqueta' => 'Backlog',
+                'descripcion' => 'Todo lo pendiente creado hasta ayer, sin importar la antigüedad. El estado de cada ticket es el actual en el sistema (no se guarda historial de estados), a la última sincronización con ServiceDesk Plus.',
+                'vacio' => 'Usa "Generar backlog actual" para crear el primer reporte.',
+            ],
         ];
+    }
+
+    public function generarBacklog(): void
+    {
+        abort_unless(auth()->user()->can('screens.mesaservicio-reportes.manage'), 403);
+
+        if (GenerarBacklogReporte::encolar(auth()->user())) {
+            session()->flash('status', 'El backlog se está generando. Te avisaremos en la campanita cuando esté listo.');
+        } else {
+            session()->flash('error', 'Ya hay un backlog generándose. Espera a que termine.');
+        }
     }
 
     public function mount(): void
@@ -89,7 +107,12 @@ class Index extends Component
     {
         $this->normalizarTab();
 
+        // Se lee antes de consultar la lista: si el job termina entre ambos,
+        // el siguiente refresco (wire:poll) todavía alcanza a mostrarlo.
+        $generando = GenerarBacklogReporte::enCurso();
+
         return view('mesaservicio::livewire.reportes.index', [
+            'generando' => $generando,
             'pestanas' => self::pestanas(),
             // Tope defensivo por tipo (no global), mismo criterio que Livewire\Tecnicos\Show (ver
             // docs/mesaservicio-progreso.md, Fase 2) — el repo todavía no

@@ -3,6 +3,7 @@
 namespace Modules\MesaServicio\Console\Commands\Concerns;
 
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Notification;
@@ -195,7 +196,8 @@ trait GeneratesCierreReports
         Collection $tickets,
         array $resumen,
         string $totalLabel,
-        array $filasExtra = []
+        array $filasExtra = [],
+        bool $conCompletados = true
     ): void {
         Storage::disk('local')->makeDirectory(dirname($rutaRelativa));
 
@@ -207,7 +209,8 @@ trait GeneratesCierreReports
             $periodoLabel,
             $resumen,
             $totalLabel,
-            $filasExtra
+            $filasExtra,
+            $conCompletados
         );
         $this->llenarHojaDetalle($spreadsheet->createSheet()->setTitle('Detalle'), $tickets);
 
@@ -222,7 +225,8 @@ trait GeneratesCierreReports
         string $periodoLabel,
         array $resumen,
         string $totalLabel,
-        array $filasExtra = []
+        array $filasExtra = [],
+        bool $conCompletados = true
     ): void {
         $rows = [];
         // Filas [número de fila (1-based), cantidad de columnas a negritear]
@@ -262,38 +266,39 @@ trait GeneratesCierreReports
         $rows[] = ['Por técnico', ''];
         $filasNegritas[] = [count($rows), 2];
 
-        $rows[] = ['Técnico', 'Completados', 'En Curso', 'Escalado a Proveedor', 'Total'];
-        $filasNegritas[] = [count($rows), 5];
+        // Sin la columna "Completados" cuando el reporte es solo de pendientes.
+        $columnas = ['completados' => 'Completados', 'en_curso' => 'En Curso', 'escalado_a_proveedor' => 'Escalado a Proveedor'];
+
+        if (! $conCompletados) {
+            unset($columnas['completados']);
+        }
+
+        $anchoTabla = count($columnas) + 2;
+
+        $rows[] = ['Técnico', ...array_values($columnas), 'Total'];
+        $filasNegritas[] = [count($rows), $anchoTabla];
 
         foreach ($resumen['por_tecnico'] as $fila) {
+            // Total no se omite aunque fuera 0: un técnico solo aparece en
+            // esta lista si tuvo actividad (ver construirPorTecnico()), es la
+            // columna ancla de la fila, no "ruido" como las demás.
             $rows[] = [
                 $fila['tecnico'],
-                $this->omitirSiCero($fila['completados']),
-                $this->omitirSiCero($fila['en_curso']),
-                $this->omitirSiCero($fila['escalado_a_proveedor']),
-                // Total no se omite aunque fuera 0: un técnico solo aparece
-                // en esta lista si tuvo actividad ese periodo (ver
-                // construirPorTecnico()), así que su total nunca es 0 en la
-                // práctica — pero se deja el número real por claridad, es la
-                // columna ancla de la fila, no "ruido" como las demás.
+                ...array_map(fn (string $clave) => $this->omitirSiCero($fila[$clave]), array_keys($columnas)),
                 $fila['total'],
             ];
         }
 
         // Fila de suma general de la tabla "Por técnico" — el usuario notó
         // que faltaba (la traía a mano seleccionando el rango en Excel). La
-        // columna "Total" de esta fila debe coincidir con
-        // $resumen['total'] — es la misma suma vista desde otro ángulo, un
-        // buen check cruzado visual si algún día no cuadran.
+        // columna "Total" de esta fila debe coincidir con $resumen['total'].
         if ($resumen['por_tecnico'] !== []) {
             $rows[] = [
                 'Total',
-                array_sum(array_column($resumen['por_tecnico'], 'completados')),
-                array_sum(array_column($resumen['por_tecnico'], 'en_curso')),
-                array_sum(array_column($resumen['por_tecnico'], 'escalado_a_proveedor')),
+                ...array_map(fn (string $clave) => array_sum(array_column($resumen['por_tecnico'], $clave)), array_keys($columnas)),
                 array_sum(array_column($resumen['por_tecnico'], 'total')),
             ];
-            $filasNegritas[] = [count($rows), 5];
+            $filasNegritas[] = [count($rows), $anchoTabla];
         }
 
         if ($filasExtra !== []) {
@@ -369,10 +374,7 @@ trait GeneratesCierreReports
      */
     protected function construirBacklogHistorico(Carbon $hasta): array
     {
-        $tickets = SdpTicket::with(['technician', 'ticketStatus'])
-            ->whereHas('ticketStatus', fn ($query) => $query->where('tipo', SdpTicketStatus::TIPO_EN_CURSO))
-            ->where('created_time', '<=', $hasta)
-            ->get();
+        $tickets = $this->pendientes($hasta)->with('technician')->get();
 
         $porTecnico = $tickets
             ->groupBy(fn (SdpTicket $ticket) => $ticket->technician?->nombre ?? 'Sin asignar')
@@ -389,6 +391,24 @@ trait GeneratesCierreReports
             'backlog_historico_por_tecnico' => $porTecnico->all(),
             'backlog_historico_por_categoria' => $porCategoria->all(),
         ];
+    }
+
+    /**
+     * Tickets pendientes creados hasta $hasta. Pendiente = estado relacionado
+     * de tipo en_curso o, sin la relación (sdp_ticket_status_id nulo), un
+     * estado_nombre que coincide con un estado en_curso del catálogo.
+     */
+    protected function pendientes(Carbon $hasta): Builder
+    {
+        $nombresEnCurso = SdpTicketStatus::enCurso()->pluck('nombre');
+
+        return SdpTicket::query()
+            ->where('created_time', '<=', $hasta)
+            ->where(fn (Builder $query) => $query
+                ->whereHas('ticketStatus', fn (Builder $q) => $q->where('tipo', SdpTicketStatus::TIPO_EN_CURSO))
+                ->orWhere(fn (Builder $q) => $q
+                    ->whereNull('sdp_ticket_status_id')
+                    ->whereIn('estado_nombre', $nombresEnCurso)));
     }
 
     /**

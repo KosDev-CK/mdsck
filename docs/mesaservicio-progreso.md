@@ -280,3 +280,18 @@ Se agregó el sistema de "ayuda en pantalla" (botón "?" en el topbar + modal + 
 - **Pantalla Reportes**: pestañas "Diario" / "Semanal" / "Cierre mensual", activa en la URL (`?tab=`), valor inválido cae en diario. Cada una con su descripción, estado vacío y tope de 100 propios.
 
 **A considerar:** el backlog de una semana regenerada a posteriori usa el estado **actual** de cada ticket (igual que el mensual), no el que tenía ese domingo.
+
+## Reporte de backlog bajo demanda (2026-12-23)
+
+**Hecho:**
+- `SdpReport::TIPO_BACKLOG` y pestaña "Backlog" en Reportes con botón "Generar backlog actual". `periodo` = ayer.
+- `Services\BacklogReportGenerator`: pendientes con `created_time` hasta el fin de ayer, sin límite inferior. Selecciona solo las columnas necesarias. Excel en `mesa-servicio/reportes/backlog/{ayer}.xlsx` (Resumen: total, estado, técnico, categoría, año, excluidos; Detalle). El mismo día reemplaza.
+- `Jobs\GenerarBacklogReporte`: en cola, `timeout` 80 s (< `retry_after` 90), `tries` 1; uno a la vez mediante una marca en caché (expira a los 15 min). Avisa solo al solicitante con `BacklogReporteNotification` (database + broadcast, sin correo), también si falla.
+- `sdp:backlog-report`: lo mismo, síncrono y sin notificaciones.
+- La pantalla usa `wire:poll.5s` solo mientras hay uno generándose.
+
+**Corte en hora de México:** "ayer" se calcula en `America/Mexico_City` y se convierte a UTC para consultar (la app trabaja en UTC). El resto de los reportes y las horas mostradas siguen en UTC.
+
+## Importación del backlog vigente
+
+`php artisan sdp:sync-tickets --pendientes` trae de SDP todos los tickets en estado "en curso", sin importar su fecha, y no toca la marca de agua. Úsalo al inicializar una base (la sincronización incremental no trae pendientes antiguos sin cambios). Los cierres semanal y mensual y el reporte de backlog comparten el mismo criterio de pendiente (`GeneratesCierreReports::pendientes()`): relación de estado en_curso o, si falta, nombre de estado en_curso.

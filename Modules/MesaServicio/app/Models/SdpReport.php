@@ -14,6 +14,9 @@ class SdpReport extends Model
 
     public const TIPO_MENSUAL = 'mensual';
 
+    /** Foto de todo lo pendiente, generada bajo demanda; `periodo` = día anterior a la emisión. */
+    public const TIPO_BACKLOG = 'backlog';
+
     protected $table = 'sdp_reports';
 
     protected $fillable = [
@@ -56,6 +59,7 @@ class SdpReport extends Model
         return match ($this->tipo) {
             self::TIPO_SEMANAL => $this->periodo->format('d/m/Y').' – '.$this->periodo->copy()->addDays(6)->format('d/m/Y'),
             self::TIPO_MENSUAL => Str::ucfirst($this->periodo->copy()->locale('es')->translatedFormat('F Y')),
+            self::TIPO_BACKLOG => 'Al '.$this->periodo->format('d/m/Y'),
             default => $this->periodo->format('d/m/Y'),
         };
     }

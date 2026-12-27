@@ -7,6 +7,20 @@
         <x-ui.help-button />
     @endpush
 
+    <x-ui.toast-group>
+        @if (session('status'))
+            <x-ui.toast variant="success">{{ session('status') }}</x-ui.toast>
+        @endif
+
+        @if (session('error'))
+            <x-ui.toast variant="error">{{ session('error') }}</x-ui.toast>
+        @endif
+    </x-ui.toast-group>
+
+    @if ($generando)
+        <div wire:poll.5s></div>
+    @endif
+
     <x-ui.card padding="p-5">
         <div class="flex flex-wrap gap-1 border-b border-gray-100 dark:border-gray-800 mb-4">
             @foreach ($pestanas as $tipo => $pestana)
@@ -24,9 +38,19 @@
             @endforeach
         </div>
 
-        <div class="mb-4">
-            <h2 class="text-sm font-semibold text-gray-900 dark:text-gray-100">Historial de cierres</h2>
-            <p class="text-xs text-gray-500 dark:text-gray-400">{{ $pestanas[$tabActiva]['descripcion'] }}</p>
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div>
+                <h2 class="text-sm font-semibold text-gray-900 dark:text-gray-100">
+                    {{ $tabActiva === 'backlog' ? 'Backlog pendiente' : 'Historial de cierres' }}
+                </h2>
+                <p class="text-xs text-gray-500 dark:text-gray-400">{{ $pestanas[$tabActiva]['descripcion'] }}</p>
+            </div>
+
+            @if ($tabActiva === 'backlog')
+                <x-ui.button size="sm" wire:click="generarBacklog" wire:loading.attr="disabled" wire:target="generarBacklog" :disabled="$generando">
+                    {{ $generando ? 'Generando…' : 'Generar backlog actual' }}
+                </x-ui.button>
+            @endif
         </div>
 
         <x-ui.table

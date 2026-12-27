@@ -3,6 +3,7 @@
 namespace Modules\MesaServicio\Providers;
 
 use Livewire\Livewire;
+use Modules\MesaServicio\Console\Commands\BacklogReportCommand;
 use Modules\MesaServicio\Console\Commands\DailyCloseCommand;
 use Modules\MesaServicio\Console\Commands\MonthlyCloseCommand;
 use Modules\MesaServicio\Console\Commands\SyncCatalogosCommand;
@@ -53,6 +54,7 @@ class MesaServicioServiceProvider extends ModuleServiceProvider
         SyncCatalogosCommand::class,
         DailyCloseCommand::class,
         WeeklyCloseCommand::class,
+        BacklogReportCommand::class,
         MonthlyCloseCommand::class,
     ];
 

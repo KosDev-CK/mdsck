@@ -87,7 +87,8 @@ class SyncTicketsCommand extends Command
 {
     use PaginatesSdpResults;
 
-    protected $signature = 'sdp:sync-tickets {--desde= : Fecha (Y-m-d) desde la cual sincronizar manualmente, ignorando la marca de agua incremental — para una resincronización acotada (backfill de prueba o correctivo)}';
+    protected $signature = 'sdp:sync-tickets {--desde= : Fecha (Y-m-d) desde la cual sincronizar manualmente, ignorando la marca de agua incremental — para una resincronización acotada (backfill de prueba o correctivo)}
+        {--pendientes : Trae todos los tickets en estado "en curso" sin importar su fecha (importación del backlog vigente); no toca la marca de agua}';
 
     protected $description = 'Sincroniza el espejo local de tickets (sdp_tickets) desde ServiceDesk Plus, de forma incremental por marca de agua';
 
@@ -137,6 +138,14 @@ class SyncTicketsCommand extends Command
             }
         }
 
+        $soloPendientes = (bool) $this->option('pendientes');
+
+        if ($soloPendientes && $desde !== null) {
+            $this->error('Usa --pendientes o --desde, no ambas.');
+
+            return self::FAILURE;
+        }
+
         $watermark = SdpSyncState::get(SdpSyncState::KEY_TICKETS);
 
         // Pequeño margen de seguridad (1 segundo) restando al leer la marca
@@ -151,6 +160,11 @@ class SyncTicketsCommand extends Command
         // (backfill manual acotado) e ignora la marca de agua guardada, sin
         // combinarla con esta.
         $searchCriteria = match (true) {
+            $soloPendientes => [[
+                'field' => 'status.name',
+                'condition' => 'is',
+                'values' => SdpTicketStatus::enCurso()->pluck('nombre')->all(),
+            ]],
             $desde !== null => [[
                 'field' => 'created_time',
                 'condition' => 'greater than',
@@ -209,7 +223,7 @@ class SyncTicketsCommand extends Command
         // last_updated_time válido — cero resultados no es un error, pero
         // tampoco debe mover la marca de agua "hacia atrás" a 0. Una corrida
         // manual acotada con --desde nunca toca la marca de agua incremental.
-        if ($desde === null && $maxLastUpdatedMs > 0) {
+        if ($desde === null && ! $soloPendientes && $maxLastUpdatedMs > 0) {
             SdpSyncState::set(SdpSyncState::KEY_TICKETS, Carbon::createFromTimestampMs($maxLastUpdatedMs));
         }
 

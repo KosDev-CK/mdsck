@@ -338,6 +338,18 @@ class SyncTicketsCommandTest extends TestCase
         $this->assertSame($watermark->getTimestampMs(), SdpSyncState::get(SdpSyncState::KEY_TICKETS)->getTimestampMs());
     }
 
+    public function test_pendientes_option_filters_by_open_statuses_and_does_not_touch_the_watermark(): void
+    {
+        SdpTicketStatus::create(['sdp_id' => 's1', 'nombre' => 'Abierto', 'internal_name' => 'Open', 'tipo' => SdpTicketStatus::TIPO_EN_CURSO]);
+        $this->fakeTokenAndRequests([$this->ticket()]);
+
+        $this->artisan('sdp:sync-tickets', ['--pendientes' => true])->assertSuccessful();
+
+        Http::assertSent(fn ($request) => str_contains(urldecode($request->url()), '"field":"status.name","condition":"is","values":["Abierto"]'));
+        $this->assertNull(SdpSyncState::get(SdpSyncState::KEY_TICKETS));
+        $this->assertSame(1, SdpTicket::count());
+    }
+
     public function test_invalid_desde_option_fails_gracefully(): void
     {
         $this->artisan('sdp:sync-tickets', ['--desde' => 'not-a-date'])->assertFailed();
