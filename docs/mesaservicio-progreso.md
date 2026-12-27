@@ -295,3 +295,5 @@ Se agregó el sistema de "ayuda en pantalla" (botón "?" en el topbar + modal + 
 ## Importación del backlog vigente
 
 `php artisan sdp:sync-tickets --pendientes` trae de SDP todos los tickets en estado "en curso", sin importar su fecha, y no toca la marca de agua. Úsalo al inicializar una base (la sincronización incremental no trae pendientes antiguos sin cambios). Los cierres semanal y mensual y el reporte de backlog comparten el mismo criterio de pendiente (`GeneratesCierreReports::pendientes()`): relación de estado en_curso o, si falta, nombre de estado en_curso.
+
+- **Backlog por grupo analítico y técnico (27/12/2026):** el Excel del backlog agrupa a los técnicos por su grupo analítico (subtotal por grupo, "Sin grupo analítico" al final), agrega la columna al Detalle y una hoja por grupo ordenada por técnico. Los cierres diario, semanal y mensual no cambian.

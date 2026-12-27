@@ -8,6 +8,8 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Modules\MesaServicio\Jobs\GenerarBacklogReporte;
+use Modules\MesaServicio\Models\GrupoAnalitico;
+use Modules\MesaServicio\Models\SdpTechnician;
 use Modules\MesaServicio\Models\SdpReport;
 use Modules\MesaServicio\Models\SdpReportRecipientEmail;
 use Modules\MesaServicio\Models\SdpTicket;
@@ -78,12 +80,45 @@ class BacklogReportTest extends TestCase
         $this->assertSame(3, $libro->getSheetByName('Detalle')->getHighestRow() - 1);
         $resumen = $libro->getSheetByName('Resumen')->toArray();
         $etiquetas = array_column($resumen, 0);
-        foreach (['Por estado', 'Por técnico', 'Por categoría', 'Antigüedad por año de creación'] as $bloque) {
+        foreach (['Por estado', 'Por grupo analítico y técnico', 'Por categoría', 'Antigüedad por año de creación'] as $bloque) {
             $this->assertContains($bloque, $etiquetas);
         }
         $this->assertNotContains('Tipo: Completado', $etiquetas);
-        $encabezado = $resumen[array_search('Técnico', $etiquetas, true)];
-        $this->assertSame(['Técnico', 'En Curso', 'Escalado a Proveedor', 'Total'], array_slice($encabezado, 0, 4));
+        $encabezado = $resumen[array_search('Grupo analítico / Técnico', $etiquetas, true)];
+        $this->assertSame(['Grupo analítico / Técnico', 'En Curso', 'Escalado a Proveedor', 'Total'], array_slice($encabezado, 0, 4));
+    }
+
+    public function test_it_splits_the_backlog_by_analytical_group_and_technician(): void
+    {
+        $abierto = $this->estado('Abierto', SdpTicketStatus::TIPO_EN_CURSO);
+        // Nombre con caracteres no válidos para una hoja y de más de 31.
+        $grupo = GrupoAnalitico::create(['nombre' => 'Nivel 2: Soporte Aplicativos / Oracle', 'activo' => true]);
+        $ana = SdpTechnician::create(['sdp_id' => '1', 'nombre' => 'Ana', 'grupo_analitico_id' => $grupo->id]);
+        $beto = SdpTechnician::create(['sdp_id' => '2', 'nombre' => 'Beto', 'grupo_analitico_id' => $grupo->id]);
+        $sinGrupo = SdpTechnician::create(['sdp_id' => '3', 'nombre' => 'Carla']);
+
+        $this->ticket('2026-01-01 09:00:00', $abierto, ['sdp_technician_id' => $ana->id]);
+        $this->ticket('2026-01-02 09:00:00', $abierto, ['sdp_technician_id' => $beto->id]);
+        $this->ticket('2026-01-03 09:00:00', $abierto, ['sdp_technician_id' => $beto->id]);
+        $this->ticket('2026-01-04 09:00:00', $abierto, ['sdp_technician_id' => $sinGrupo->id]);
+        $this->ticket('2026-01-05 09:00:00', $abierto);
+
+        $this->artisan('sdp:backlog-report')->assertExitCode(0);
+
+        $report = SdpReport::sole();
+        $grupos = $report->resumen_metricas['por_grupo_analitico'];
+        $this->assertSame([$grupo->nombre, 'Sin grupo analítico'], array_column($grupos, 'grupo'));
+        $this->assertSame([3, 2], array_column($grupos, 'total'));
+        $this->assertSame(['Beto', 'Ana'], array_column($grupos[0]['tecnicos'], 'tecnico'));
+
+        $libro = IOFactory::load(Storage::disk('local')->path($report->ruta_archivo));
+        $this->assertSame(
+            ['Resumen', 'Detalle', 'Nivel 2  Soporte Aplicativos', 'Sin grupo analítico'],
+            array_map('rtrim', $libro->getSheetNames())
+        );
+        $hoja = $libro->getSheet(2)->toArray();
+        $this->assertSame(['Beto', 'Beto', 'Ana'], array_column(array_slice($hoja, 1), 2));
+        $this->assertSame('Grupo analítico', $libro->getSheetByName('Detalle')->getCell('C1')->getValue());
     }
 
     public function test_the_cutoff_day_follows_mexico_time_not_utc(): void

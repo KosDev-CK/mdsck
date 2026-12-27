@@ -48,7 +48,7 @@ class BacklogReportGenerator
 
         $tickets = $this->pendientes($corteUtc)
             ->select(self::COLUMNAS)
-            ->with('technician:id,nombre')
+            ->with(['technician:id,nombre,grupo_analitico_id', 'technician.grupoAnalitico:id,nombre'])
             ->orderBy('created_time')
             ->get();
 
@@ -58,6 +58,7 @@ class BacklogReportGenerator
             $resumen['por_estado']['grupos'],
             fn (array $grupo) => $grupo['tipo'] === SdpTicketStatus::TIPO_EN_CURSO
         ));
+        $resumen['por_grupo_analitico'] = $this->construirPorGrupoAnalitico($tickets);
         $resumen['por_categoria'] = $tickets
             ->countBy(fn (SdpTicket $ticket) => $ticket->categoria ?: 'Sin categoría')
             ->sortDesc()
@@ -77,7 +78,8 @@ class BacklogReportGenerator
             $resumen,
             'Total de tickets pendientes',
             $this->filasExtraCategoriaYAnio($resumen),
-            conCompletados: false
+            conCompletados: false,
+            porGrupoAnalitico: true
         );
 
         return $this->guardarReporte(SdpReport::TIPO_BACKLOG, $periodo, $rutaArchivo, $resumen);

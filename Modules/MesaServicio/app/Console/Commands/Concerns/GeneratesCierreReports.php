@@ -197,7 +197,8 @@ trait GeneratesCierreReports
         array $resumen,
         string $totalLabel,
         array $filasExtra = [],
-        bool $conCompletados = true
+        bool $conCompletados = true,
+        bool $porGrupoAnalitico = false
     ): void {
         Storage::disk('local')->makeDirectory(dirname($rutaRelativa));
 
@@ -212,7 +213,11 @@ trait GeneratesCierreReports
             $filasExtra,
             $conCompletados
         );
-        $this->llenarHojaDetalle($spreadsheet->createSheet()->setTitle('Detalle'), $tickets);
+        $this->llenarHojaDetalle($spreadsheet->createSheet()->setTitle('Detalle'), $tickets, $porGrupoAnalitico);
+
+        if ($porGrupoAnalitico) {
+            $this->agregarHojasPorGrupoAnalitico($spreadsheet, $tickets, $resumen);
+        }
 
         (new XlsxWriter($spreadsheet))->save(Storage::disk('local')->path($rutaRelativa));
     }
@@ -263,7 +268,9 @@ trait GeneratesCierreReports
 
         $rows[] = ['', ''];
 
-        $rows[] = ['Por técnico', ''];
+        $grupos = $resumen['por_grupo_analitico'] ?? null;
+
+        $rows[] = [$grupos === null ? 'Por técnico' : 'Por grupo analítico y técnico', ''];
         $filasNegritas[] = [count($rows), 2];
 
         // Sin la columna "Completados" cuando el reporte es solo de pendientes.
@@ -275,18 +282,36 @@ trait GeneratesCierreReports
 
         $anchoTabla = count($columnas) + 2;
 
-        $rows[] = ['Técnico', ...array_values($columnas), 'Total'];
+        $rows[] = [$grupos === null ? 'Técnico' : 'Grupo analítico / Técnico', ...array_values($columnas), 'Total'];
         $filasNegritas[] = [count($rows), $anchoTabla];
 
-        foreach ($resumen['por_tecnico'] as $fila) {
-            // Total no se omite aunque fuera 0: un técnico solo aparece en
-            // esta lista si tuvo actividad (ver construirPorTecnico()), es la
-            // columna ancla de la fila, no "ruido" como las demás.
-            $rows[] = [
-                $fila['tecnico'],
-                ...array_map(fn (string $clave) => $this->omitirSiCero($fila[$clave]), array_keys($columnas)),
-                $fila['total'],
-            ];
+        // Total no se omite aunque fuera 0: un técnico solo aparece en esta
+        // lista si tuvo actividad (ver construirPorTecnico()), es la columna
+        // ancla de la fila, no "ruido" como las demás.
+        $filaTecnico = fn (array $fila, string $sangria = '') => [
+            $sangria.$fila['tecnico'],
+            ...array_map(fn (string $clave) => $this->omitirSiCero($fila[$clave]), array_keys($columnas)),
+            $fila['total'],
+        ];
+
+        if ($grupos === null) {
+            foreach ($resumen['por_tecnico'] as $fila) {
+                $rows[] = $filaTecnico($fila);
+            }
+        } else {
+            foreach ($grupos as $grupo) {
+                // La fila del grupo es su subtotal; debajo van sus técnicos.
+                $rows[] = [
+                    $grupo['grupo'],
+                    ...array_map(fn (string $clave) => $grupo[$clave], array_keys($columnas)),
+                    $grupo['total'],
+                ];
+                $filasNegritas[] = [count($rows), $anchoTabla];
+
+                foreach ($grupo['tecnicos'] as $fila) {
+                    $rows[] = $filaTecnico($fila, '    ');
+                }
+            }
         }
 
         // Fila de suma general de la tabla "Por técnico" — el usuario notó
@@ -328,18 +353,22 @@ trait GeneratesCierreReports
     /**
      * @param  Collection<int, SdpTicket>  $tickets
      */
-    private function llenarHojaDetalle(Worksheet $sheet, Collection $tickets): void
+    private function llenarHojaDetalle(Worksheet $sheet, Collection $tickets, bool $conGrupoAnalitico = false): void
     {
         $headers = [
             'Folio', 'Asunto', 'Técnico', 'Estado', 'Categoría', 'Subcategoría',
             'Solicitante', 'Departamento', 'Prioridad', 'Creado', 'Resuelto', 'Completado',
         ];
 
+        if ($conGrupoAnalitico) {
+            array_splice($headers, 2, 0, ['Grupo analítico']);
+        }
+
         $this->writeRow($sheet, 1, $headers);
         $sheet->getStyle('A1:'.Coordinate::stringFromColumnIndex(count($headers)).'1')->getFont()->setBold(true);
 
         foreach ($tickets->values() as $index => $ticket) {
-            $this->writeRow($sheet, $index + 2, [
+            $valores = [
                 $ticket->display_id,
                 $ticket->asunto,
                 $ticket->technician?->nombre ?? 'Sin asignar',
@@ -352,12 +381,87 @@ trait GeneratesCierreReports
                 $ticket->created_time?->copy()->setTimezone(SdpReport::ZONA_HORARIA)->format('Y-m-d H:i'),
                 $ticket->resolved_time?->copy()->setTimezone(SdpReport::ZONA_HORARIA)->format('Y-m-d H:i'),
                 $ticket->completed_time?->copy()->setTimezone(SdpReport::ZONA_HORARIA)->format('Y-m-d H:i'),
-            ]);
+            ];
+
+            if ($conGrupoAnalitico) {
+                array_splice($valores, 2, 0, [$this->grupoAnaliticoDe($ticket)]);
+            }
+
+            $this->writeRow($sheet, $index + 2, $valores);
         }
 
         foreach (range('A', Coordinate::stringFromColumnIndex(count($headers))) as $column) {
             $sheet->getColumnDimension($column)->setWidth(22);
         }
+    }
+
+    private function grupoAnaliticoDe(SdpTicket $ticket): string
+    {
+        return $ticket->technician?->grupoAnalitico?->nombre ?? 'Sin grupo analítico';
+    }
+
+    /**
+     * Técnicos agrupados por su grupo analítico, con subtotal por grupo. El de
+     * "Sin grupo analítico" (incluye los tickets sin técnico) va al final.
+     *
+     * @param  Collection<int, SdpTicket>  $tickets
+     * @return array<int, array{grupo: string, en_curso: int, escalado_a_proveedor: int, completados: int, total: int, tecnicos: array<int, array{tecnico: string, completados: int, en_curso: int, escalado_a_proveedor: int, total: int}>}>
+     */
+    protected function construirPorGrupoAnalitico(Collection $tickets): array
+    {
+        return $tickets
+            ->groupBy(fn (SdpTicket $ticket) => $this->grupoAnaliticoDe($ticket))
+            ->map(function (Collection $delGrupo, string $grupo) {
+                $tecnicos = $this->construirPorTecnico($delGrupo);
+
+                return [
+                    'grupo' => $grupo,
+                    'completados' => array_sum(array_column($tecnicos, 'completados')),
+                    'en_curso' => array_sum(array_column($tecnicos, 'en_curso')),
+                    'escalado_a_proveedor' => array_sum(array_column($tecnicos, 'escalado_a_proveedor')),
+                    'total' => $delGrupo->count(),
+                    'tecnicos' => $tecnicos,
+                ];
+            })
+            ->sortBy(fn (array $grupo) => [$grupo['grupo'] === 'Sin grupo analítico', $grupo['grupo']])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Una hoja de detalle por grupo analítico, ordenada por técnico (mismo
+     * orden que el resumen) y, dentro de cada uno, por fecha de creación.
+     *
+     * @param  Collection<int, SdpTicket>  $tickets
+     */
+    private function agregarHojasPorGrupoAnalitico(Spreadsheet $spreadsheet, Collection $tickets, array $resumen): void
+    {
+        $porGrupo = $tickets->groupBy(fn (SdpTicket $ticket) => $this->grupoAnaliticoDe($ticket));
+
+        foreach ($resumen['por_grupo_analitico'] as $grupo) {
+            $orden = array_flip(array_column($grupo['tecnicos'], 'tecnico'));
+            $delGrupo = $porGrupo[$grupo['grupo']]->sortBy(fn (SdpTicket $ticket) => [
+                $orden[$ticket->technician?->nombre ?? 'Sin asignar'],
+                $ticket->created_time?->getTimestamp(),
+            ]);
+
+            $hoja = $spreadsheet->createSheet()->setTitle($this->tituloDeHoja($spreadsheet, $grupo['grupo']));
+            $this->llenarHojaDetalle($hoja, $delGrupo);
+        }
+    }
+
+    /** Excel limita el nombre a 31 caracteres, prohíbe \ / ? * [ ] : y no admite repetidos. */
+    private function tituloDeHoja(Spreadsheet $spreadsheet, string $nombre): string
+    {
+        $base = trim(str_replace(['\\', '/', '?', '*', '[', ']', ':'], ' ', $nombre), " '") ?: 'Grupo';
+        $titulo = rtrim(mb_substr($base, 0, 31));
+        $existentes = array_map('mb_strtolower', $spreadsheet->getSheetNames());
+
+        for ($i = 2; in_array(mb_strtolower($titulo), $existentes, true); $i++) {
+            $titulo = mb_substr($base, 0, 28).' '.$i;
+        }
+
+        return $titulo;
     }
 
     /**
