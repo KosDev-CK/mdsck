@@ -43,10 +43,11 @@ class WeeklyCloseCommandTest extends TestCase
 
     public function test_by_default_it_closes_last_week_from_monday_to_sunday_inclusive(): void
     {
-        $this->ticket('2026-12-06 23:59:59');
-        $this->ticket('2026-12-07 00:00:00');
-        $this->ticket('2026-12-13 23:59:59');
-        $this->ticket('2026-12-14 00:00:00');
+        // Medianoche de México son las 06:00 UTC.
+        $this->ticket('2026-12-07 05:59:59');
+        $this->ticket('2026-12-07 06:00:00');
+        $this->ticket('2026-12-14 05:59:59');
+        $this->ticket('2026-12-14 06:00:00');
 
         $this->artisan('sdp:weekly-close')->assertExitCode(0);
 
@@ -146,5 +147,6 @@ class WeeklyCloseCommandTest extends TestCase
 
         $this->assertNotNull($evento);
         $this->assertSame('10 0 * * 1', $evento->expression);
+        $this->assertSame('America/Mexico_City', (string) $evento->timezone);
     }
 }

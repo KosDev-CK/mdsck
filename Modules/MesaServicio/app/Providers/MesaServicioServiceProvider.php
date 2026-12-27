@@ -25,6 +25,7 @@ use Modules\MesaServicio\Livewire\Dashboards\Operacion;
 use Modules\MesaServicio\Livewire\Reportes\Index as ReportesIndex;
 use Modules\MesaServicio\Livewire\Tecnicos\Show as TecnicoShow;
 use Modules\MesaServicio\Services\SdpClient;
+use Modules\MesaServicio\Models\SdpReport;
 use Nwidart\Modules\Support\ModuleServiceProvider;
 use Illuminate\Console\Scheduling\Schedule;
 
@@ -151,17 +152,17 @@ class MesaServicioServiceProvider extends ModuleServiceProvider
         // DailyCloseCommand). 00:05 le da margen a la última corrida de
         // sdp:sync-tickets de la noche para terminar de reflejar el día
         // completo antes de cortar el cierre.
-        $schedule->command('sdp:daily-close')->dailyAt('00:05');
+        $schedule->command('sdp:daily-close')->dailyAt('00:05')->timezone(SdpReport::ZONA_HORARIA);
 
         // Cierre semanal — procesa "la semana pasada completa" (lunes a
         // domingo) por defecto (ver WeeklyCloseCommand). Corre los lunes a las
         // 00:10, entre el cierre diario y el mensual.
-        $schedule->command('sdp:weekly-close')->weeklyOn(1, '00:10');
+        $schedule->command('sdp:weekly-close')->weeklyOn(1, '00:10')->timezone(SdpReport::ZONA_HORARIA);
 
         // Cierre mensual (Fase 5) — procesa "el mes pasado completo" por
         // defecto (ver MonthlyCloseCommand). Corre el día 1 de cada mes a
         // las 00:15, con margen sobre el cierre diario de las 00:05 (que ya
         // cubre el último día del mes anterior).
-        $schedule->command('sdp:monthly-close')->monthlyOn(1, '00:15');
+        $schedule->command('sdp:monthly-close')->monthlyOn(1, '00:15')->timezone(SdpReport::ZONA_HORARIA);
     }
 }

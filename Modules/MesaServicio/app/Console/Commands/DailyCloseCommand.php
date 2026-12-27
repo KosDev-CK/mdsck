@@ -11,7 +11,7 @@ use Modules\MesaServicio\Notifications\CierreDiarioGeneradoNotification;
 
 /**
  * Cierre diario de Mesa de Servicio (Fase 4). Procesa por defecto "ayer"
- * (today()->subDay()), consultando TODO lo creado ese día en sdp_tickets
+ * (hora del centro de México), consultando TODO lo creado ese día en sdp_tickets
  * SIN filtrar por estado — decisión de negocio ya cerrada (ver
  * docs/mesaservicio-progreso.md): un ticket que sigue abierto también cuenta
  * para el cierre del día en que se creó. El filtrado por estado es cosa de
@@ -52,7 +52,7 @@ class DailyCloseCommand extends Command
         $fechaArg = $this->argument('fecha');
 
         try {
-            $periodo = $fechaArg ? Carbon::parse($fechaArg)->startOfDay() : today()->subDay()->startOfDay();
+            $periodo = $fechaArg ? Carbon::parse($fechaArg, SdpReport::ZONA_HORARIA)->startOfDay() : now(SdpReport::ZONA_HORARIA)->subDay()->startOfDay();
         } catch (\Throwable) {
             $this->error("Fecha inválida: {$fechaArg}. Usa el formato Y-m-d.");
 
@@ -60,7 +60,7 @@ class DailyCloseCommand extends Command
         }
 
         $tickets = SdpTicket::with(['technician', 'ticketStatus'])
-            ->whereBetween('created_time', [$periodo->copy()->startOfDay(), $periodo->copy()->endOfDay()])
+            ->whereBetween('created_time', [$periodo->copy()->startOfDay()->utc(), $periodo->copy()->endOfDay()->utc()])
             ->orderBy('created_time')
             ->get();
 

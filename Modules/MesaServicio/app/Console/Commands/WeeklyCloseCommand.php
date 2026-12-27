@@ -47,19 +47,19 @@ class WeeklyCloseCommand extends Command
             return self::FAILURE;
         }
 
-        $dia = $fechaArg !== null ? Carbon::createFromFormat('Y-m-d', $fechaArg) : today()->subWeek();
+        $dia = $fechaArg !== null ? Carbon::createFromFormat('Y-m-d', $fechaArg, SdpReport::ZONA_HORARIA) : now(SdpReport::ZONA_HORARIA)->subWeek();
 
         $periodoInicio = $dia->copy()->startOfWeek(Carbon::MONDAY)->startOfDay();
         $periodoFin = $periodoInicio->copy()->endOfWeek(Carbon::SUNDAY)->endOfDay();
 
         $tickets = SdpTicket::with(['technician', 'ticketStatus'])
-            ->whereBetween('created_time', [$periodoInicio, $periodoFin])
+            ->whereBetween('created_time', [$periodoInicio->copy()->utc(), $periodoFin->copy()->utc()])
             ->orderBy('created_time')
             ->get();
 
         $resumen = array_merge(
             $this->construirResumenBase($tickets),
-            $this->construirBacklogHistorico($periodoFin)
+            $this->construirBacklogHistorico($periodoFin->copy()->utc())
         );
 
         $rutaArchivo = "mesa-servicio/reportes/semanal/{$periodoInicio->toDateString()}.xlsx";

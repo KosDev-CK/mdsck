@@ -66,7 +66,7 @@
                         <x-ui.badge color="indigo">{{ ucfirst($report->tipo) }}</x-ui.badge>
                     </td>
                     <td class="py-2 text-gray-500 dark:text-gray-400">{{ $report->resumen_metricas['total'] ?? 0 }}</td>
-                    <td class="py-2 text-gray-500 dark:text-gray-400">{{ $report->generado_en->format('d/m/Y H:i') }}</td>
+                    <td class="py-2 text-gray-500 dark:text-gray-400">{{ $report->generado_en->copy()->setTimezone($report::ZONA_HORARIA)->format('d/m/Y H:i') }}</td>
                     <td class="py-2 text-right">
                         <x-ui.button wire:click="download({{ $report->id }})" variant="secondary" size="sm">
                             Descargar

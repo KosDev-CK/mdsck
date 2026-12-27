@@ -8,6 +8,13 @@ use Illuminate\Support\Str;
 
 class SdpReport extends Model
 {
+    /**
+     * Zona de los reportes: días, semanas y meses se cortan a medianoche de
+     * México. La app y las fechas guardadas están en UTC, así que hay que
+     * convertir a UTC antes de consultar (la consulta no convierte zonas).
+     */
+    public const ZONA_HORARIA = 'America/Mexico_City';
+
     public const TIPO_DIARIO = 'diario';
 
     public const TIPO_SEMANAL = 'semanal';

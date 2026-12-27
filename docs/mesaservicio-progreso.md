@@ -290,7 +290,7 @@ Se agregó el sistema de "ayuda en pantalla" (botón "?" en el topbar + modal + 
 - `sdp:backlog-report`: lo mismo, síncrono y sin notificaciones.
 - La pantalla usa `wire:poll.5s` solo mientras hay uno generándose.
 
-**Corte en hora de México:** "ayer" se calcula en `America/Mexico_City` y se convierte a UTC para consultar (la app trabaja en UTC). El resto de los reportes y las horas mostradas siguen en UTC.
+**Corte en hora de México:** "ayer" se calcula en `America/Mexico_City` y se convierte a UTC para consultar (la app trabaja en UTC). Desde el 2026-12-27 los cierres diario, semanal y mensual usan la misma zona (`SdpReport::ZONA_HORARIA`): periodo, horario programado, fechas del Excel y columna "Generado el". El resto del módulo (dashboards, fichas) sigue en UTC.
 
 ## Importación del backlog vigente
 

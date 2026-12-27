@@ -25,6 +25,9 @@ class MonthlyCloseCommandTest extends TestCase
     {
         parent::setUp();
 
+        // Hora fija a mediodía UTC: "ayer" y "el mes pasado" coinciden en UTC y en México.
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-16 12:00:00'));
+
         Storage::fake('local');
     }
 
@@ -54,6 +57,19 @@ class MonthlyCloseCommandTest extends TestCase
             'sdp_id' => (string) fake()->unique()->randomNumber(9),
             'asunto' => 'Ticket de prueba',
         ], $attributes));
+    }
+
+    public function test_the_month_is_cut_at_midnight_in_mexico(): void
+    {
+        foreach (['2026-11-01 05:59:59', '2026-11-01 06:00:00', '2026-12-01 05:59:59', '2026-12-01 06:00:00'] as $creado) {
+            $this->ticket(['created_time' => \Illuminate\Support\Carbon::parse($creado)]);
+        }
+
+        $this->artisan('sdp:monthly-close')->assertExitCode(0);
+
+        $report = SdpReport::sole();
+        $this->assertSame('2026-11-01', $report->periodo->toDateString());
+        $this->assertSame(2, $report->resumen_metricas['total']);
     }
 
     public function test_it_groups_last_months_tickets_by_technician_and_status_without_filtering_by_status(): void

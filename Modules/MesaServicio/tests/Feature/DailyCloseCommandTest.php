@@ -25,6 +25,9 @@ class DailyCloseCommandTest extends TestCase
     {
         parent::setUp();
 
+        // Hora fija a mediodía UTC: "ayer" y "el mes pasado" coinciden en UTC y en México.
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-16 12:00:00'));
+
         Storage::fake('local');
     }
 
@@ -101,6 +104,21 @@ class DailyCloseCommandTest extends TestCase
         $spreadsheet = IOFactory::load(Storage::disk('local')->path($report->ruta_archivo));
         $this->assertSame(['Resumen', 'Detalle'], array_map(fn ($sheet) => $sheet->getTitle(), $spreadsheet->getAllSheets()));
         $this->assertSame(3, $spreadsheet->getSheetByName('Detalle')->getHighestRow() - 1);
+    }
+
+    public function test_the_day_is_cut_at_midnight_in_mexico(): void
+    {
+        foreach (['2026-12-15 05:59:59', '2026-12-15 06:00:00', '2026-12-16 05:59:59', '2026-12-16 06:00:00'] as $i => $creado) {
+            SdpTicket::create(['sdp_id' => "tz-{$i}", 'asunto' => 'Borde', 'created_time' => \Illuminate\Support\Carbon::parse($creado)]);
+        }
+
+        $this->artisan('sdp:daily-close')->assertExitCode(0);
+
+        $report = SdpReport::sole();
+        $this->assertSame('2026-12-15', $report->periodo->toDateString());
+        $this->assertSame(2, $report->resumen_metricas['total']);
+        $detalle = IOFactory::load(Storage::disk('local')->path($report->ruta_archivo))->getSheetByName('Detalle');
+        $this->assertSame('2026-12-15 00:00', $detalle->getCell('J2')->getValue());
     }
 
     public function test_tickets_without_a_technician_are_grouped_as_sin_asignar(): void

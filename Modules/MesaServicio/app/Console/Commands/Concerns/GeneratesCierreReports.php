@@ -349,9 +349,9 @@ trait GeneratesCierreReports
                 $ticket->solicitante_nombre,
                 $ticket->departamento,
                 $ticket->prioridad,
-                optional($ticket->created_time)->format('Y-m-d H:i'),
-                optional($ticket->resolved_time)->format('Y-m-d H:i'),
-                optional($ticket->completed_time)->format('Y-m-d H:i'),
+                $ticket->created_time?->copy()->setTimezone(SdpReport::ZONA_HORARIA)->format('Y-m-d H:i'),
+                $ticket->resolved_time?->copy()->setTimezone(SdpReport::ZONA_HORARIA)->format('Y-m-d H:i'),
+                $ticket->completed_time?->copy()->setTimezone(SdpReport::ZONA_HORARIA)->format('Y-m-d H:i'),
             ]);
         }
 

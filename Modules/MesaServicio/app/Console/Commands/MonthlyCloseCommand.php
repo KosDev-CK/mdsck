@@ -12,7 +12,7 @@ use Modules\MesaServicio\Notifications\CierreMensualGeneradoNotification;
 
 /**
  * Cierre mensual de Mesa de Servicio (Fase 5). Procesa por defecto "el mes
- * pasado completo" (today()->subMonthNoOverflow()->startOfMonth() hasta
+ * pasado completo" (en hora del centro de México, desde su inicio hasta
  * endOfMonth() de ese mismo mes), consultando TODO lo creado ese mes en
  * sdp_tickets SIN filtrar por estado — mismo criterio de negocio ya cerrado
  * que el cierre diario (ver docs/mesaservicio-progreso.md).
@@ -69,20 +69,20 @@ class MonthlyCloseCommand extends Command
         }
 
         $periodoInicio = $mesArg
-            ? Carbon::createFromFormat('Y-m-d', "{$mesArg}-01")->startOfDay()
-            : today()->subMonthNoOverflow()->startOfMonth()->startOfDay();
+            ? Carbon::createFromFormat('Y-m-d', "{$mesArg}-01", SdpReport::ZONA_HORARIA)->startOfDay()
+            : now(SdpReport::ZONA_HORARIA)->subMonthNoOverflow()->startOfMonth()->startOfDay();
 
         $periodoFin = $periodoInicio->copy()->endOfMonth()->endOfDay();
 
         $tickets = SdpTicket::with(['technician', 'ticketStatus'])
-            ->whereBetween('created_time', [$periodoInicio, $periodoFin])
+            ->whereBetween('created_time', [$periodoInicio->copy()->utc(), $periodoFin->copy()->utc()])
             ->orderBy('created_time')
             ->get();
 
         $resumen = array_merge(
             $this->construirResumenBase($tickets),
             $this->calcularFoliosCombinados($tickets),
-            $this->construirBacklogHistorico($periodoFin)
+            $this->construirBacklogHistorico($periodoFin->copy()->utc())
         );
 
         $rutaArchivo = "mesa-servicio/reportes/mensual/{$periodoInicio->toDateString()}.xlsx";

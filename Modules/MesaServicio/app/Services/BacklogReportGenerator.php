@@ -37,17 +37,11 @@ class BacklogReportGenerator
     /** PhpSpreadsheet arma el libro completo en memoria (~260 MB con 15 mil tickets). */
     private const MEMORIA_MINIMA = '512M';
 
-    /**
-     * "Ayer" es el día del usuario, no el de la app (UTC): sin esto, a partir
-     * de las 18:00 en México el corte incluiría los tickets de hoy.
-     */
-    private const ZONA_HORARIA = 'America/Mexico_City';
-
     public function generar(): SdpReport
     {
         $this->asegurarMemoria();
 
-        $corte = now(self::ZONA_HORARIA)->subDay()->endOfDay();
+        $corte = now(SdpReport::ZONA_HORARIA)->subDay()->endOfDay();
         $periodo = $corte->toDateString();
         // Las fechas de sdp_tickets están en UTC y la consulta no convierte zonas.
         $corteUtc = $corte->copy()->utc();
@@ -69,7 +63,7 @@ class BacklogReportGenerator
             ->sortDesc()
             ->all();
         $resumen['por_anio'] = $tickets
-            ->countBy(fn (SdpTicket $ticket) => $ticket->created_time->copy()->setTimezone(self::ZONA_HORARIA)->year)
+            ->countBy(fn (SdpTicket $ticket) => $ticket->created_time->copy()->setTimezone(SdpReport::ZONA_HORARIA)->year)
             ->sortKeys()
             ->all();
         $resumen['sin_estado_catalogado'] = $this->sinEstadoCatalogado($corteUtc);
