@@ -10,6 +10,7 @@ use Modules\MesaServicio\Models\GrupoAnalitico;
 use Modules\MesaServicio\Models\SdpTechnician;
 use Modules\MesaServicio\Models\SdpTicket;
 use Modules\MesaServicio\Models\SdpTicketStatus;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use Tests\TestCase;
 
 class BacklogTest extends TestCase
@@ -63,6 +64,59 @@ class BacklogTest extends TestCase
                 && $g['departamentos']['option']['yAxis']['data'] === ['Finanzas']
                 && in_array('Sin grupo analítico', $g['grupos']['option']['yAxis']['data'], true)
                 && in_array('Aplicativos', $g['grupos']['option']['yAxis']['data'], true));
+    }
+
+    public function test_filters_apply_to_indicators_charts_and_detail(): void
+    {
+        $abierto = $this->estado(SdpTicketStatus::TIPO_EN_CURSO);
+        $grupo = GrupoAnalitico::create(['nombre' => 'Aplicativos', 'activo' => true]);
+        $tecnico = SdpTechnician::create(['sdp_id' => '1', 'nombre' => 'Ana Pérez', 'grupo_analitico_id' => $grupo->id]);
+
+        $this->ticket('2025-06-01 09:00:00', $abierto, ['asunto' => 'Falla vieja', 'sdp_technician_id' => $tecnico->id, 'departamento' => 'Finanzas']);
+        $this->ticket('2026-12-01 09:00:00', $abierto, ['asunto' => 'Falla reciente']);
+
+        Livewire::test(Backlog::class)
+            ->assertViewHas('total', 2)
+            ->set('grupo', 'Aplicativos')
+            ->assertViewHas('total', 1)
+            ->assertSee('Falla vieja')
+            ->assertDontSee('Falla reciente')
+            ->call('limpiarFiltros')
+            ->set('anio', '2026')
+            ->assertSee('Falla reciente')
+            ->assertDontSee('Falla vieja')
+            ->set('tecnico', 'Ana Pérez')
+            ->assertViewHas('total', 0)
+            ->assertSee('coincide con los filtros')
+            ->call('limpiarFiltros')
+            ->set('departamento', Backlog::SIN_DATO)
+            ->assertViewHas('total', 1)
+            ->assertSee('Falla reciente')
+            ->set('departamento', 'Finanzas')
+            ->assertViewHas('graficas', fn (array $g) => $g['tecnicos']['option']['yAxis']['data'] === ['Ana Pérez']);
+    }
+
+    public function test_it_downloads_the_filtered_detail_as_excel(): void
+    {
+        $abierto = $this->estado(SdpTicketStatus::TIPO_EN_CURSO);
+
+        $this->ticket('2025-06-01 09:00:00', $abierto, ['asunto' => 'Falla vieja']);
+        $this->ticket('2026-12-12 09:00:00', $abierto, ['asunto' => '=1+1']);
+
+        $componente = Livewire::test(Backlog::class)
+            ->set('anio', '2026')
+            ->call('exportarExcel')
+            ->assertFileDownloaded('backlog-2026-12-22.xlsx');
+
+        $ruta = tempnam(sys_get_temp_dir(), 'backlog');
+        file_put_contents($ruta, base64_decode($componente->effects['download']['content']));
+        $filas = IOFactory::load($ruta)->getActiveSheet()->toArray(null, false, false);
+        unlink($ruta);
+
+        $this->assertCount(2, $filas);
+        // Un asunto que empieza con "=" se guarda como texto, no como fórmula.
+        $this->assertSame('=1+1', $filas[1][1]);
+        $this->assertEquals(10, $filas[1][8]);
     }
 
     public function test_it_shows_an_empty_state_without_backlog(): void

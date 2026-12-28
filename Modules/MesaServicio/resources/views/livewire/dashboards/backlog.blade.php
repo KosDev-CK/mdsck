@@ -3,9 +3,28 @@
         Pendientes creados hasta el <span class="font-medium text-gray-700 dark:text-gray-300">{{ $corte->translatedFormat('j \d\e F \d\e Y') }}</span>, con su estado actual.
     </p>
 
+    <x-ui.card padding="p-5">
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            @foreach (['grupo' => ['Grupo analítico', 'Todos'], 'anio' => ['Año de creación', 'Todos'], 'departamento' => ['Departamento', 'Todos'], 'tecnico' => ['Técnico', 'Todos']] as $filtro => [$etiqueta, $todos])
+                <x-ui.select :label="$etiqueta" :name="$filtro" wire:model.live="{{ $filtro }}" wire:key="filtro-{{ $filtro }}">
+                    <option value="">{{ $todos }}</option>
+                    @foreach ($opciones[$filtro] as $valor => $texto)
+                        <option value="{{ $valor }}">{{ $texto }}</option>
+                    @endforeach
+                </x-ui.select>
+            @endforeach
+        </div>
+
+        @if ($hayFiltros)
+            <button type="button" wire:click="limpiarFiltros" class="mt-3 text-xs font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
+                Limpiar filtros
+            </button>
+        @endif
+    </x-ui.card>
+
     @if ($total === 0)
         <x-ui.card padding="p-5">
-            <x-ui.empty-state title="Sin backlog" description="No hay tickets pendientes creados hasta ayer." />
+            <x-ui.empty-state title="Sin backlog" :description="$hayFiltros ? 'Ningún ticket pendiente coincide con los filtros.' : 'No hay tickets pendientes creados hasta ayer.'" />
         </x-ui.card>
     @else
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -37,5 +56,33 @@
                 </x-ui.card>
             @endforeach
         </div>
+
+        <x-ui.card padding="p-5">
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+                <h2 class="text-sm font-semibold text-gray-900 dark:text-gray-100">Detalle de tickets</h2>
+
+                <x-ui.button variant="secondary" size="sm" wire:click="exportarExcel" wire:loading.attr="disabled" wire:target="exportarExcel">
+                    Descargar Excel
+                </x-ui.button>
+            </div>
+
+            <x-ui.table :headers="['Folio', 'Asunto', 'Técnico', 'Grupo analítico', 'Departamento', 'Categoría', 'Estado', 'Creado', 'Días']">
+                @foreach ($detalle as $ticket)
+                    <tr wire:key="detalle-{{ $ticket->id }}" class="border-b border-gray-50 align-top text-gray-500 dark:border-gray-800 dark:text-gray-400">
+                        <td class="py-2 pr-3 font-medium text-gray-900 dark:text-gray-100">{{ $ticket->display_id }}</td>
+                        <td class="min-w-64 py-2 pr-3 text-gray-700 dark:text-gray-300">{{ $ticket->asunto }}</td>
+                        <td class="py-2 pr-3">{{ $ticket->technician?->nombre ?? 'Sin asignar' }}</td>
+                        <td class="py-2 pr-3">{{ $grupoDe($ticket) }}</td>
+                        <td class="py-2 pr-3">{{ $ticket->departamento ?: 'Sin departamento' }}</td>
+                        <td class="py-2 pr-3">{{ $ticket->categoria ?: 'Sin categoría' }}</td>
+                        <td class="py-2 pr-3">{{ $ticket->estado_nombre }}</td>
+                        <td class="whitespace-nowrap py-2 pr-3">{{ $ticket->created_time->copy()->setTimezone(\Modules\MesaServicio\Models\SdpReport::ZONA_HORARIA)->format('d/m/Y') }}</td>
+                        <td class="py-2 text-right font-semibold text-gray-900 dark:text-gray-100">{{ number_format($antiguedad($ticket)) }}</td>
+                    </tr>
+                @endforeach
+            </x-ui.table>
+
+            <div class="mt-4">{{ $detalle->links() }}</div>
+        </x-ui.card>
     @endif
 </div>
