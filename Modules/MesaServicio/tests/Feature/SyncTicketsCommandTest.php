@@ -397,7 +397,43 @@ class SyncTicketsCommandTest extends TestCase
         $this->assertEqualsCanonicalizing(['cerrado-en-sdp', 'eliminado', 'nuevo'], $consultadosPorId);
         $this->assertSame('Cerrado', SdpTicket::where('sdp_id', 'cerrado-en-sdp')->value('estado_nombre'));
         $this->assertSame(1, SdpTicket::where('sdp_id', 'nuevo')->count());
+        // El que SDP ya no devuelve se conserva, pero deja de contar.
+        $this->assertNull(SdpTicket::where('sdp_id', 'eliminado')->first());
+        $eliminado = SdpTicket::withoutGlobalScope(SdpTicket::SCOPE_SIN_ELIMINADOS)->where('sdp_id', 'eliminado')->sole();
+        $this->assertSame(SdpTicket::ESTADO_ELIMINADO_EN_SDP, $eliminado->estado_nombre);
+        $this->assertNull($eliminado->sdp_ticket_status_id);
         $this->assertNull(SdpSyncState::get(SdpSyncState::KEY_TICKETS));
+    }
+
+    public function test_conciliar_marks_nothing_when_too_many_tickets_are_missing(): void
+    {
+        $abierto = SdpTicketStatus::create([
+            'sdp_id' => 's1', 'nombre' => 'Abierto', 'tipo' => SdpTicketStatus::TIPO_EN_CURSO, 'activo' => true,
+        ]);
+        foreach (range(1, 51) as $i) {
+            SdpTicket::create([
+                'sdp_id' => "t{$i}", 'asunto' => 'x', 'created_time' => now(),
+                'sdp_ticket_status_id' => $abierto->id, 'estado_nombre' => 'Abierto',
+            ]);
+        }
+        $this->fakeTokenAndRequests([]);
+
+        $this->artisan('sdp:sync-tickets', ['--conciliar' => true])->assertSuccessful();
+
+        $this->assertSame(51, SdpTicket::pendientes()->count());
+    }
+
+    public function test_a_ticket_marked_as_deleted_comes_back_if_sdp_returns_it_again(): void
+    {
+        SdpTicket::create([
+            'sdp_id' => 'tk-1', 'asunto' => 'x', 'created_time' => now(),
+            'estado_nombre' => SdpTicket::ESTADO_ELIMINADO_EN_SDP,
+        ]);
+        $this->fakeTokenAndRequests([$this->ticket(['id' => 'tk-1'])]);
+
+        $this->artisan('sdp:sync-tickets')->assertSuccessful();
+
+        $this->assertSame('Abierto', SdpTicket::where('sdp_id', 'tk-1')->sole()->estado_nombre);
     }
 
     public function test_the_backlog_sweep_runs_three_days_before_month_end_and_the_report_daily(): void

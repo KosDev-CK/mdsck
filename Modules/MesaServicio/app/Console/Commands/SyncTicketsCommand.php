@@ -112,6 +112,8 @@ class SyncTicketsCommand extends Command
         'udf_fields',
     ];
 
+    private const MAXIMO_ELIMINADOS_POR_BARRIDO = 50;
+
     public function handle(SdpClient $client): int
     {
         // Resuelto una sola vez por corrida (no cambia entre tickets del
@@ -250,7 +252,7 @@ class SyncTicketsCommand extends Command
      * condición "id is [..]" se verificó contra la instancia real (devuelve
      * exactamente los pedidos). No envía encuestas: lo que corrige puede
      * llevar tiempo cerrado. Un pendiente local que SDP ya no devuelve ni por
-     * id (eliminado) solo se reporta, no se modifica.
+     * id (eliminado o fusionado) se marca "Eliminado en SDP".
      */
     private function conciliar(SdpClient $client, ?int $combinadoStatusId): int
     {
@@ -309,12 +311,23 @@ class SyncTicketsCommand extends Command
         // Una fusión detectada arriba ya pudo sacar al absorbido de pendientes.
         $noEncontrados = SdpTicket::pendientes()
             ->whereIn('sdp_id', $diferencias->diff($devueltos)->all())
-            ->pluck('display_id');
+            ->pluck('display_id', 'id');
 
-        if ($noEncontrados->isNotEmpty()) {
-            $this->warn("Pendientes locales que SDP ya no devuelve: {$noEncontrados->implode(', ')}.");
-            Log::warning('Conciliación de backlog: tickets pendientes que SDP ya no devuelve.', [
-                'display_ids' => $noEncontrados->all(),
+        if ($noEncontrados->count() > self::MAXIMO_ELIMINADOS_POR_BARRIDO) {
+            // Tantos a la vez apunta a un problema de permisos o de la API,
+            // no a eliminaciones reales: no se toca nada.
+            $this->warn("SDP no devolvió {$noEncontrados->count()} pendientes locales; son demasiados para marcarlos como eliminados. Revísalo antes.");
+            Log::warning('Conciliación de backlog: demasiados pendientes sin respuesta de SDP, no se marcaron.', [
+                'display_ids' => $noEncontrados->values()->all(),
+            ]);
+        } elseif ($noEncontrados->isNotEmpty()) {
+            SdpTicket::whereKey($noEncontrados->keys()->all())->update([
+                'sdp_ticket_status_id' => null,
+                'estado_nombre' => SdpTicket::ESTADO_ELIMINADO_EN_SDP,
+            ]);
+            $this->warn("Marcados como \"Eliminado en SDP\" (salen del backlog): {$noEncontrados->implode(', ')}.");
+            Log::warning('Conciliación de backlog: tickets marcados como eliminados en SDP.', [
+                'display_ids' => $noEncontrados->values()->all(),
             ]);
         }
 
@@ -333,7 +346,9 @@ class SyncTicketsCommand extends Command
             ? SdpTicketStatus::where('nombre', $statusName)->value('id')
             : null;
 
-        return SdpTicket::updateOrCreate(
+        // Incluye los marcados como eliminados: si SDP vuelve a devolver uno,
+        // se actualiza el mismo renglón.
+        return SdpTicket::withoutGlobalScope(SdpTicket::SCOPE_SIN_ELIMINADOS)->updateOrCreate(
             ['sdp_id' => $ticket['id']],
             [
                 'display_id' => $ticket['display_id'] ?? null,
@@ -615,7 +630,8 @@ class SyncTicketsCommand extends Command
             return;
         }
 
-        $ticketAbsorbido = SdpTicket::where('display_id', $displayIdAbsorbido)->first();
+        $ticketAbsorbido = SdpTicket::withoutGlobalScope(SdpTicket::SCOPE_SIN_ELIMINADOS)
+            ->where('display_id', $displayIdAbsorbido)->first();
 
         if (! $ticketAbsorbido || $ticketAbsorbido->combinado_con_display_id !== null) {
             return;

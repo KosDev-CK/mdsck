@@ -29,7 +29,8 @@ class SdpSurveyLink extends Model
 
     public function ticket(): BelongsTo
     {
-        return $this->belongsTo(SdpTicket::class, 'sdp_ticket_id');
+        return $this->belongsTo(SdpTicket::class, 'sdp_ticket_id')
+            ->withoutGlobalScope(SdpTicket::SCOPE_SIN_ELIMINADOS);
     }
 
     public function technician(): BelongsTo

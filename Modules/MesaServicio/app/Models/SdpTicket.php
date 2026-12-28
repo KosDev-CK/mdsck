@@ -118,6 +118,22 @@ class SdpTicket extends Model
      * sin tabla propia de alertas.
      */
     /**
+     * Estado local de un ticket que ya no existe en SDP (lo marca
+     * sdp:sync-tickets --conciliar). Se conserva en la tabla pero no cuenta en
+     * ningún listado, cierre ni dashboard.
+     */
+    public const ESTADO_ELIMINADO_EN_SDP = 'Eliminado en SDP';
+
+    public const SCOPE_SIN_ELIMINADOS = 'sin_eliminados';
+
+    protected static function booted(): void
+    {
+        static::addGlobalScope(self::SCOPE_SIN_ELIMINADOS, fn (Builder $query) => $query->where(fn (Builder $q) => $q
+            ->whereNull($q->qualifyColumn('estado_nombre'))
+            ->orWhere($q->qualifyColumn('estado_nombre'), '!=', self::ESTADO_ELIMINADO_EN_SDP)));
+    }
+
+    /**
      * Pendiente = estado relacionado de tipo en_curso o, sin la relación
      * (sdp_ticket_status_id nulo), un estado_nombre que coincide con un estado
      * en_curso del catálogo.
