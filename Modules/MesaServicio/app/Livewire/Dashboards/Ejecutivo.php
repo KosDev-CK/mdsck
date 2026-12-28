@@ -11,6 +11,7 @@ use Livewire\Component;
 use Modules\MesaServicio\Models\SdpSlaDefinition;
 use Modules\MesaServicio\Models\SdpTicket;
 use Modules\MesaServicio\Models\SdpTicketStatus;
+use Modules\MesaServicio\Support\TicketResumen;
 
 /**
  * Dashboard Ejecutivo — pensado para dirección: resumen de alto nivel,
@@ -355,19 +356,9 @@ class Ejecutivo extends Component
         };
     }
 
-    /** Mismo agrupador que {@see self::longitudSubstrPeriodo()} pero para `Carbon::format()` sobre una colección ya cargada en PHP. */
-    private function formatoPeriodoPhp(): string
-    {
-        return match ($this->granularidad()) {
-            'hora' => 'Y-m-d H',
-            'dia' => 'Y-m-d',
-            'mes' => 'Y-m',
-        };
-    }
-
     /**
      * Etiqueta legible de una clave de periodo cruda (tal como la produce
-     * `longitudSubstrPeriodo()`/`formatoPeriodoPhp()`), según la
+     * `longitudSubstrPeriodo()`), según la
      * granularidad activa — a diferencia de {@see self::etiquetaPeriodo()}
      * (fija en formato de mes, usada solo por `hallazgos()`), esta se
      * ajusta sola.
@@ -473,58 +464,47 @@ class Ejecutivo extends Component
         return $this->slaDefinicionesActivas->firstWhere('prioridad', null);
     }
 
-    /**
-     * Caché en memoria (una sola vez por request, por ticket) de la
-     * evaluación de SLA de cada ticket — ver docblock de
-     * {@see self::evaluarSlaTicket()} sobre por qué existe.
-     *
-     * @var array<int, array{aplica:bool, evaluableRespuesta?:bool, cumplidaRespuesta?:bool, evaluableResolucion?:bool, cumplidaResolucion?:bool}>
-     */
-    private array $evaluacionSlaCache = [];
+    /** @var array<string, array<string, bool>> combinaciones ya armadas por evaluarSlaTicket() */
+    private array $evaluacionesSla = [];
 
     /**
      * Evalúa el cumplimiento de SLA de UN ticket (respuesta y resolución),
-     * memoizado por `$ticket->id` — el resultado no cambia entre llamadas
-     * dentro de la misma request, así que se calcula una sola vez sin
-     * importar cuántas agrupaciones distintas lo consulten.
+     * una sola vez por request: el mismo ticket se consulta en el total, en
+     * su periodo y en los hallazgos. El resultado se guarda en la fila y
+     * solo hay unas cuantas combinaciones posibles, así que se comparten.
      *
-     * Encontrado en producción (2026-09-23): el mismo ticket pasaba por este
-     * cálculo (2 `Carbon::diffInMinutes()` cada vez, la operación más cara
-     * por ticket en toda la pantalla) hasta 3 VECES en una sola carga —
-     * una vez en `calcularCumplimiento()` global (`$cumplimientoGlobal`),
-     * otra vez por cada mes/día en `resumenMensual()`, y otra vez por cada
-     * mes en `hallazgos()` (que siempre agrupa por mes, sin importar la
-     * granularidad activa) — con el histórico completo del año, eso son
-     * decenas de miles de `diffInMinutes()` redundantes. Memoizar por
-     * ticket aquí hace que cada uno se calcule una sola vez sin importar en
-     * cuántas agrupaciones distintas participe.
+     * @return array{aplica:bool, evaluableRespuesta?:bool, cumplidaRespuesta?:bool, evaluableResolucion?:bool, cumplidaResolucion?:bool}
      */
-    private function evaluarSlaTicket(SdpTicket $ticket): array
+    private function evaluarSlaTicket(TicketResumen $ticket): array
     {
-        return $this->evaluacionSlaCache[$ticket->id] ??= (function () use ($ticket): array {
-            $definicion = $this->resolverSlaDefinicion($ticket->prioridad);
+        if ($ticket->evaluacionSla !== null) {
+            return $ticket->evaluacionSla;
+        }
 
-            if (! $definicion) {
-                return ['aplica' => false];
-            }
+        $definicion = $this->resolverSlaDefinicion($ticket->prioridad);
 
-            $evaluableRespuesta = $definicion->tiempo_primera_respuesta_minutos !== null && $ticket->responded_time !== null;
-            $cumplidaRespuesta = $evaluableRespuesta
-                && abs($ticket->created_time->diffInMinutes($ticket->responded_time)) <= $definicion->tiempo_primera_respuesta_minutos;
+        if (! $definicion) {
+            return $ticket->evaluacionSla = ['aplica' => false];
+        }
 
-            $tiempoResolucion = $ticket->resolved_time ?? $ticket->completed_time;
-            $evaluableResolucion = $definicion->tiempo_resolucion_minutos !== null && $tiempoResolucion !== null;
-            $cumplidaResolucion = $evaluableResolucion
-                && abs($ticket->created_time->diffInMinutes($tiempoResolucion)) <= $definicion->tiempo_resolucion_minutos;
+        $evaluableRespuesta = $definicion->tiempo_primera_respuesta_minutos !== null && $ticket->responded_time !== null;
+        $cumplidaRespuesta = $evaluableRespuesta
+            && $ticket->minutosHasta($ticket->responded_time) <= $definicion->tiempo_primera_respuesta_minutos;
 
-            return [
-                'aplica' => true,
-                'evaluableRespuesta' => $evaluableRespuesta,
-                'cumplidaRespuesta' => $cumplidaRespuesta,
-                'evaluableResolucion' => $evaluableResolucion,
-                'cumplidaResolucion' => $cumplidaResolucion,
-            ];
-        })();
+        $tiempoResolucion = $ticket->resolved_time ?? $ticket->completed_time;
+        $evaluableResolucion = $definicion->tiempo_resolucion_minutos !== null && $tiempoResolucion !== null;
+        $cumplidaResolucion = $evaluableResolucion
+            && $ticket->minutosHasta($tiempoResolucion) <= $definicion->tiempo_resolucion_minutos;
+
+        $clave = (int) $evaluableRespuesta.(int) $cumplidaRespuesta.(int) $evaluableResolucion.(int) $cumplidaResolucion;
+
+        return $ticket->evaluacionSla = $this->evaluacionesSla[$clave] ??= [
+            'aplica' => true,
+            'evaluableRespuesta' => $evaluableRespuesta,
+            'cumplidaRespuesta' => $cumplidaRespuesta,
+            'evaluableResolucion' => $evaluableResolucion,
+            'cumplidaResolucion' => $cumplidaResolucion,
+        ];
     }
 
     /**
@@ -536,9 +516,9 @@ class Ejecutivo extends Component
      * definición aplicable, o sin el timestamp necesario todavía, el
      * ticket se excluye de ese numerador/denominador (no cuenta ni a
      * favor ni en contra). La evaluación de cada ticket viene de
-     * {@see self::evaluarSlaTicket()}, memoizada por ticket.
+     * {@see self::evaluarSlaTicket()}.
      *
-     * @param  Collection<int, SdpTicket>  $tickets
+     * @param  Collection<int, TicketResumen>  $tickets
      * @return array{
      *     primera_respuesta: array{evaluables:int,cumplidas:int,pct:?float},
      *     resolucion: array{evaluables:int,cumplidas:int,pct:?float}
@@ -551,7 +531,7 @@ class Ejecutivo extends Component
         $evaluablesResolucion = 0;
         $cumplidasResolucion = 0;
 
-        /** @var SdpTicket $ticket */
+        /** @var TicketResumen $ticket */
         foreach ($tickets as $ticket) {
             $evaluacion = $this->evaluarSlaTicket($ticket);
 
@@ -595,7 +575,7 @@ class Ejecutivo extends Component
      */
     private array $horasResolucionCache = [];
 
-    private function horasResolucionTicket(SdpTicket $ticket): ?float
+    private function horasResolucionTicket(TicketResumen $ticket): ?float
     {
         if (array_key_exists($ticket->id, $this->horasResolucionCache)) {
             return $this->horasResolucionCache[$ticket->id];
@@ -604,7 +584,7 @@ class Ejecutivo extends Component
         $tiempoResolucion = $ticket->resolved_time ?? $ticket->completed_time;
 
         return $this->horasResolucionCache[$ticket->id] = $tiempoResolucion
-            ? abs($ticket->created_time->diffInMinutes($tiempoResolucion)) / 60
+            ? $ticket->minutosHasta($tiempoResolucion) / 60
             : null;
     }
 
@@ -620,12 +600,12 @@ class Ejecutivo extends Component
      * vía {@see self::horasResolucionTicket()} evita recalcular el mismo
      * `diffInMinutes()` una y otra vez.
      *
-     * @param  Collection<int, SdpTicket>  $tickets
+     * @param  Collection<int, TicketResumen>  $tickets
      */
     private function tiempoMedianoResolucionHoras(Collection $tickets): ?float
     {
         $horas = $tickets
-            ->map(fn (SdpTicket $ticket) => $this->horasResolucionTicket($ticket))
+            ->map(fn (TicketResumen $ticket) => $this->horasResolucionTicket($ticket))
             ->filter(fn (?float $horas) => $horas !== null)
             ->sort()
             ->values();
@@ -652,7 +632,7 @@ class Ejecutivo extends Component
      * contra el final, igual de simple que los indicadores del mockup de
      * referencia pero calculado sobre datos reales en vez de fijo.
      *
-     * @param  Collection<int, SdpTicket>  $ticketsTotal
+     * @param  Collection<int, TicketResumen>  $ticketsTotal
      * @return array{pct: float}|null null si hay menos de 2 meses con
      *     tickets en el rango, o el mes inicial no tiene tickets (división
      *     indefinida) — en ese caso la tarjeta simplemente no muestra
@@ -660,7 +640,7 @@ class Ejecutivo extends Component
      */
     private function tendenciaTotalTickets(Collection $ticketsTotal): ?array
     {
-        $porMes = $ticketsTotal->groupBy(fn (SdpTicket $t) => $t->created_time->format('Y-m'))->sortKeys();
+        $porMes = $ticketsTotal->groupBy(fn (TicketResumen $t) => $t->periodo(7))->sortKeys();
 
         if ($porMes->count() < 2) {
             return null;
@@ -682,13 +662,13 @@ class Ejecutivo extends Component
      * (menor es mejor — un `pct` negativo significa que el último mes
      * resolvió más rápido que el primero).
      *
-     * @param  Collection<int, SdpTicket>  $ticketsSla
+     * @param  Collection<int, TicketResumen>  $ticketsSla
      * @return array{pct: float}|null null si hay menos de 2 meses con
      *     mediana calculable en ambos extremos.
      */
     private function tendenciaTiempoResolucion(Collection $ticketsSla): ?array
     {
-        $porMes = $ticketsSla->groupBy(fn (SdpTicket $t) => $t->created_time->format('Y-m'))->sortKeys();
+        $porMes = $ticketsSla->groupBy(fn (TicketResumen $t) => $t->periodo(7))->sortKeys();
 
         if ($porMes->count() < 2) {
             return null;
@@ -734,10 +714,10 @@ class Ejecutivo extends Component
      */
     private function tendenciaOption(Collection $ticketsTotal): array
     {
-        $formato = $this->formatoPeriodoPhp();
+        $longitud = $this->longitudSubstrPeriodo();
 
         $porPeriodo = $ticketsTotal
-            ->groupBy(fn (SdpTicket $t) => $t->created_time->format($formato))
+            ->groupBy(fn (TicketResumen $t) => $t->periodo($longitud))
             ->map->count()
             ->sortKeys();
 
@@ -786,7 +766,7 @@ class Ejecutivo extends Component
     private function desgloseCategoria(Collection $ticketsTotal): Collection
     {
         $conteos = $ticketsTotal
-            ->groupBy(fn (SdpTicket $t) => $t->categoria ?? 'Sin categoría')
+            ->groupBy(fn (TicketResumen $t) => $t->categoria ?? 'Sin categoría')
             ->map->count()
             ->sortDesc();
 
@@ -879,11 +859,11 @@ class Ejecutivo extends Component
      * `$metaSlaPct`, ya calculados en `render()`), no como una segunda
      * serie aquí.
      *
-     * @param  Collection<int, SdpTicket>  $ticketsSla
+     * @param  Collection<int, TicketResumen>  $ticketsSla
      */
     private function slaPorMesOption(Collection $ticketsSla): array
     {
-        $porMes = $ticketsSla->groupBy(fn (SdpTicket $t) => $t->created_time->format($this->formatoPeriodoPhp()))->sortKeys();
+        $porMes = $ticketsSla->groupBy(fn (TicketResumen $t) => $t->periodo($this->longitudSubstrPeriodo()))->sortKeys();
 
         $filas = $porMes->map(function (Collection $grupo, string $periodo) {
             $pct = $this->calcularCumplimiento($grupo)['resolucion']['pct'] ?? 0.0;
@@ -941,7 +921,7 @@ class Ejecutivo extends Component
     private function departamentoOption(Collection $ticketsTotal): array
     {
         $conteos = $ticketsTotal
-            ->groupBy(fn (SdpTicket $t) => $t->departamento ?? 'Sin departamento')
+            ->groupBy(fn (TicketResumen $t) => $t->departamento ?? 'Sin departamento')
             ->map->count()
             ->sortDesc()
             ->take(self::TOP_DEPARTAMENTOS)
@@ -996,11 +976,11 @@ class Ejecutivo extends Component
      */
     private function tipoPorMesOption(Collection $ticketsTotal): array
     {
-        $formato = $this->formatoPeriodoPhp();
+        $longitud = $this->longitudSubstrPeriodo();
 
         $porPeriodo = $ticketsTotal
             ->whereNotNull('tipo_solicitud')
-            ->groupBy(fn (SdpTicket $t) => $t->created_time->format($formato));
+            ->groupBy(fn (TicketResumen $t) => $t->periodo($longitud));
 
         $periodos = $porPeriodo->keys()->sort()->values();
         $etiquetas = $periodos->map(fn ($p) => $this->etiquetaGranular($p));
@@ -1031,7 +1011,7 @@ class Ejecutivo extends Component
      * el 2026-09-17 y el sync es incremental). Calculado sobre la
      * colección ya cargada, sin consulta adicional.
      *
-     * @param  Collection<int, SdpTicket>  $ticketsTotal
+     * @param  Collection<int, TicketResumen>  $ticketsTotal
      * @return Collection<int, array{etiqueta:string, total:int, pct:float}>
      */
     private function distribucionPorNivel(Collection $ticketsTotal): Collection
@@ -1039,7 +1019,7 @@ class Ejecutivo extends Component
         $total = $ticketsTotal->count();
 
         return $ticketsTotal
-            ->groupBy(fn (SdpTicket $t) => $t->nivel ?: 'Sin nivel')
+            ->groupBy(fn (TicketResumen $t) => $t->nivel ?: 'Sin nivel')
             ->map(fn (Collection $grupo, string $etiqueta) => [
                 'etiqueta' => $etiqueta,
                 'total' => $grupo->count(),
@@ -1094,9 +1074,9 @@ class Ejecutivo extends Component
      */
     private function heatmapCategoriasPorMes(Collection $ticketsTotal): array
     {
-        $formato = $this->formatoPeriodoPhp();
+        $longitud = $this->longitudSubstrPeriodo();
 
-        $porCategoria = $ticketsTotal->groupBy(fn (SdpTicket $t) => $t->categoria ?? 'Sin categoría');
+        $porCategoria = $ticketsTotal->groupBy(fn (TicketResumen $t) => $t->categoria ?? 'Sin categoría');
 
         $totalesPorCategoria = $porCategoria->map->count()->sortDesc();
 
@@ -1104,12 +1084,12 @@ class Ejecutivo extends Component
         $categoriasRestantes = $totalesPorCategoria->slice(self::TOP_CATEGORIAS_HEATMAP)->keys();
 
         $periodos = $ticketsTotal
-            ->map(fn (SdpTicket $t) => $t->created_time->format($formato))
+            ->map(fn (TicketResumen $t) => $t->periodo($longitud))
             ->unique()->sort()->values();
 
-        $construirFila = function (string $etiqueta, Collection $ticketsEtiqueta) use ($periodos, $formato) {
+        $construirFila = function (string $etiqueta, Collection $ticketsEtiqueta) use ($periodos, $longitud) {
             $porPeriodo = $ticketsEtiqueta
-                ->groupBy(fn (SdpTicket $t) => $t->created_time->format($formato))
+                ->groupBy(fn (TicketResumen $t) => $t->periodo($longitud))
                 ->map->count();
 
             $valores = $periodos->map(fn ($p) => (int) ($porPeriodo->get($p) ?? 0))->all();
@@ -1160,8 +1140,8 @@ class Ejecutivo extends Component
      * las 6 tarjetas — la lista completa de hallazgos sigue siendo 100%
      * dinámica en contenido, solo la presentación de cada tipo es fija.
      *
-     * @param  Collection<int, SdpTicket>  $ticketsTotal
-     * @param  Collection<int, SdpTicket>  $ticketsSla
+     * @param  Collection<int, TicketResumen>  $ticketsTotal
+     * @param  Collection<int, TicketResumen>  $ticketsSla
      * @return array<int, array{titulo:string, texto:string, icono:string, color:string}>
      */
     private function hallazgos(Collection $ticketsTotal, Collection $ticketsSla): array
@@ -1171,7 +1151,7 @@ class Ejecutivo extends Component
 
         if ($total > 0) {
             $topCategoria = $ticketsTotal
-                ->groupBy(fn (SdpTicket $t) => $t->categoria ?: 'Sin categoría')
+                ->groupBy(fn (TicketResumen $t) => $t->categoria ?: 'Sin categoría')
                 ->map->count()
                 ->sortDesc();
 
@@ -1189,7 +1169,7 @@ class Ejecutivo extends Component
             }
 
             $topDepartamento = $ticketsTotal
-                ->groupBy(fn (SdpTicket $t) => $t->departamento ?: 'Sin departamento')
+                ->groupBy(fn (TicketResumen $t) => $t->departamento ?: 'Sin departamento')
                 ->map->count()
                 ->sortDesc();
 
@@ -1207,7 +1187,7 @@ class Ejecutivo extends Component
             }
         }
 
-        $porMes = $ticketsTotal->groupBy(fn (SdpTicket $t) => $t->created_time->format('Y-m'));
+        $porMes = $ticketsTotal->groupBy(fn (TicketResumen $t) => $t->periodo(7));
 
         if ($porMes->count() >= 2) {
             $totalesPorMes = $porMes->map->count();
@@ -1223,7 +1203,7 @@ class Ejecutivo extends Component
             ];
         }
 
-        $porMesSla = $ticketsSla->groupBy(fn (SdpTicket $t) => $t->created_time->format('Y-m'));
+        $porMesSla = $ticketsSla->groupBy(fn (TicketResumen $t) => $t->periodo(7));
         $pctPorMes = $porMesSla
             ->map(fn (Collection $grupo) => $this->calcularCumplimiento($grupo)['resolucion'])
             ->filter(fn (array $c) => $c['pct'] !== null);
@@ -1249,7 +1229,7 @@ class Ejecutivo extends Component
         }
 
         if ($total > 0) {
-            $combinados = $ticketsTotal->filter(fn (SdpTicket $t) => $t->combinado_con_display_id !== null)->count();
+            $combinados = $ticketsTotal->filter(fn (TicketResumen $t) => $t->combinado_con_display_id !== null)->count();
 
             if ($combinados > 0) {
                 $pctCombinados = round($combinados / $total * 100, 1);
@@ -1283,8 +1263,8 @@ class Ejecutivo extends Component
      * recalcula el agregado real sobre todo el rango (no es la
      * suma/promedio de las filas mensuales).
      *
-     * @param  Collection<int, SdpTicket>  $ticketsTotal
-     * @param  Collection<int, SdpTicket>  $ticketsSla
+     * @param  Collection<int, TicketResumen>  $ticketsTotal
+     * @param  Collection<int, TicketResumen>  $ticketsSla
      * @return Collection<int, array{etiqueta:string, total:int, completados:int, vencidos:int, pctSla:?float, medianaHoras:?float, muestraMediana:int, medianaPocoConfiable:bool, incidentes:int, solicitudes:int, esTotal:bool}>
      */
     private function resumenMensual(Collection $ticketsTotal, Collection $ticketsSla): Collection
@@ -1292,13 +1272,13 @@ class Ejecutivo extends Component
         $construirFila = function (Collection $grupoTotal, Collection $grupoSla, string $etiqueta, bool $esTotal): array {
             $cumplimiento = $this->calcularCumplimiento($grupoSla);
             $muestraMediana = $grupoSla
-                ->filter(fn (SdpTicket $t) => ($t->resolved_time ?? $t->completed_time) !== null)
+                ->filter(fn (TicketResumen $t) => ($t->resolved_time ?? $t->completed_time) !== null)
                 ->count();
 
             return [
                 'etiqueta' => $etiqueta,
                 'total' => $grupoTotal->count(),
-                'completados' => $grupoTotal->filter(fn (SdpTicket $t) => $t->ticketStatus?->tipo === SdpTicketStatus::TIPO_COMPLETADO)->count(),
+                'completados' => $grupoTotal->filter(fn (TicketResumen $t) => $t->estado_tipo === SdpTicketStatus::TIPO_COMPLETADO)->count(),
                 'vencidos' => $cumplimiento['resolucion']['evaluables'] - $cumplimiento['resolucion']['cumplidas'],
                 'pctSla' => $cumplimiento['resolucion']['pct'],
                 'medianaHoras' => $this->tiempoMedianoResolucionHoras($grupoSla),
@@ -1310,8 +1290,8 @@ class Ejecutivo extends Component
             ];
         };
 
-        $porMesTotal = $ticketsTotal->groupBy(fn (SdpTicket $t) => $t->created_time->format($this->formatoPeriodoPhp()))->sortKeys();
-        $porMesSla = $ticketsSla->groupBy(fn (SdpTicket $t) => $t->created_time->format($this->formatoPeriodoPhp()));
+        $porMesTotal = $ticketsTotal->groupBy(fn (TicketResumen $t) => $t->periodo($this->longitudSubstrPeriodo()))->sortKeys();
+        $porMesSla = $ticketsSla->groupBy(fn (TicketResumen $t) => $t->periodo($this->longitudSubstrPeriodo()));
 
         $filas = $porMesTotal->map(fn (Collection $grupoTotal, string $periodo) => $construirFila(
             $grupoTotal,
@@ -1440,24 +1420,34 @@ class Ejecutivo extends Component
     }
 
     /**
-     * Columnas realmente usadas sobre los modelos de `$ticketsTotal`/
-     * `$ticketsSla` en toda la clase (auditado con grep antes de escribir
-     * esto, no es una lista a ojo). `sdp_ticket_status_id` es la FK que
-     * necesita el eager load de `ticketStatus`, no se usa directo.
-     *
-     * Encontrado en producción (2026-09-19): con el histórico completo de
-     * 2026 ya sincronizado, cargar el `SELECT *` completo de miles de
-     * tickets — incluyendo `raw_payload` (el JSON íntegro de cada ticket
-     * en SDP, potencialmente grande) y el resto de columnas que esta
-     * pantalla nunca toca — agotaba el `memory_limit` de PHP-FPM (128MB) y
-     * tiraba el dashboard con 500. Acotar el `SELECT` a solo estas 12
-     * columnas es la corrección real; no es una optimización opcional.
+     * Columnas que usa {@see TicketResumen}. Se acota el `SELECT` porque
+     * `raw_payload` y el resto de columnas no se tocan en esta pantalla.
      */
     private const COLUMNAS_TICKET_EJECUTIVO = [
         'id', 'created_time', 'responded_time', 'resolved_time', 'completed_time',
         'prioridad', 'nivel', 'categoria', 'departamento', 'tipo_solicitud',
         'combinado_con_display_id', 'sdp_ticket_status_id',
     ];
+
+    /**
+     * Los tickets del periodo como filas ligeras, una por una con `cursor()`
+     * para no tener a la vez el resultado crudo y el convertido.
+     * `toBase()` conserva el scope que excluye los eliminados en SDP.
+     *
+     * @return Collection<int, TicketResumen>
+     */
+    private function cargarTickets(): Collection
+    {
+        $tiposPorEstado = SdpTicketStatus::pluck('tipo', 'id')->all();
+        $textos = [];
+        $tickets = [];
+
+        foreach ($this->ticketsEnRango()->toBase()->select(self::COLUMNAS_TICKET_EJECUTIVO)->cursor() as $fila) {
+            $tickets[] = TicketResumen::desdeFila($fila, $tiposPorEstado, $textos);
+        }
+
+        return collect($tickets);
+    }
 
     public function render()
     {
@@ -1467,10 +1457,7 @@ class Ejecutivo extends Component
             return view('mesaservicio::livewire.dashboards.ejecutivo');
         }
 
-        $ticketsTotal = $this->ticketsEnRango()
-            ->select(self::COLUMNAS_TICKET_EJECUTIVO)
-            ->with('ticketStatus')
-            ->get();
+        $ticketsTotal = $this->cargarTickets();
         $ticketsSla = $ticketsTotal->whereNull('combinado_con_display_id')->values();
 
         $cumplimientoGlobal = $this->calcularCumplimiento($ticketsSla);
@@ -1479,7 +1466,7 @@ class Ejecutivo extends Component
 
         return view('mesaservicio::livewire.dashboards.ejecutivo', [
             'totalTickets' => $ticketsTotal->count(),
-            'completados' => $ticketsTotal->filter(fn (SdpTicket $t) => $t->ticketStatus?->tipo === SdpTicketStatus::TIPO_COMPLETADO)->count(),
+            'completados' => $ticketsTotal->filter(fn (TicketResumen $t) => $t->estado_tipo === SdpTicketStatus::TIPO_COMPLETADO)->count(),
             'pctSlaCumplido' => $cumplimientoGlobal['resolucion']['pct'],
             // Tickets evaluables de SLA que NO cumplieron resolución dentro
             // del tiempo definido — el complemento de $pctSlaCumplido, no un
@@ -1492,7 +1479,7 @@ class Ejecutivo extends Component
             'incidentes' => $ticketsTotal->where('tipo_solicitud', 'Incidente')->count(),
             'solicitudes' => $ticketsTotal->where('tipo_solicitud', 'Solicitud')->count(),
             'requerimientos' => $ticketsTotal->where('tipo_solicitud', 'Requerimiento')->count(),
-            'combinados' => $ticketsTotal->filter(fn (SdpTicket $t) => $t->combinado_con_display_id !== null)->count(),
+            'combinados' => $ticketsTotal->filter(fn (TicketResumen $t) => $t->combinado_con_display_id !== null)->count(),
             'tendenciaOption' => $this->tendenciaOption($ticketsTotal),
             'categoriaOption' => $this->categoriaOption($desgloseCategoria),
             'categoriaTabla' => $this->desgloseCategoriaTabla($desgloseCategoria),

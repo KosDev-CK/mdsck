@@ -515,4 +515,30 @@ class EjecutivoTest extends TestCase
                 'Periodo: '.\Carbon\Carbon::create(2026, 3, 15)->translatedFormat('j M Y').' – '.\Carbon\Carbon::create(2026, 4, 20)->translatedFormat('j M Y')
             );
     }
+
+    /** En producción, hidratar un modelo por ticket agotaba el memory_limit. */
+    public function test_the_summary_tab_does_not_hydrate_one_model_per_ticket(): void
+    {
+        $this->actingAs($this->actingUser());
+
+        SdpTicket::create([
+            'sdp_id' => '1',
+            'display_id' => '1',
+            'asunto' => 'Prueba',
+            'estado_nombre' => 'Completado',
+            'sdp_ticket_status_id' => $this->estado(SdpTicketStatus::TIPO_COMPLETADO)->id,
+            'created_time' => now(),
+        ]);
+
+        $hidratados = 0;
+        SdpTicket::retrieved(function () use (&$hidratados) {
+            $hidratados++;
+        });
+
+        Livewire::test(Ejecutivo::class)
+            ->assertViewHas('totalTickets', 1)
+            ->assertViewHas('completados', 1);
+
+        $this->assertSame(0, $hidratados);
+    }
 }
