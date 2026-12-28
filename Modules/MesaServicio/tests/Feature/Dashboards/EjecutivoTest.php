@@ -541,4 +541,23 @@ class EjecutivoTest extends TestCase
 
         $this->assertSame(0, $hidratados);
     }
+
+    public function test_the_trend_chart_compares_with_the_same_period_of_the_previous_year(): void
+    {
+        $this->travelTo('2026-03-20 12:00:00');
+
+        foreach (['2026-01-10', '2026-03-05', '2025-01-15', '2025-01-20', '2025-02-10', '2025-12-01'] as $i => $fecha) {
+            SdpTicket::create(['sdp_id' => "tk-{$i}", 'asunto' => 'A', 'created_time' => "{$fecha} 09:00:00"]);
+        }
+
+        $this->actingAs($this->actingUser());
+
+        $component = Livewire::test(Ejecutivo::class)->assertViewHas('tendenciaComparada', '2025');
+        $series = $component->viewData('tendenciaOption')['series'];
+
+        // Ene, Feb y Mar: diciembre 2025 queda fuera de las mismas fechas.
+        $this->assertSame(['2026', '2025'], array_column($series, 'name'));
+        $this->assertSame([1, 0, 1], $series[0]['data']);
+        $this->assertSame([2, 1, 0], array_column($series[1]['data'], 'value'));
+    }
 }

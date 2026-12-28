@@ -260,7 +260,7 @@
     <div class="grid grid-cols-1 gap-6 lg:grid-cols-4">
         {{-- 3. Tendencia mensual — el doble de ancha que sus vecinas (lg:col-span-2 de 4), el resto de la fila igual de dividida entre categoría y SLA. --}}
         <x-ui.card padding="p-5" class="lg:col-span-2">
-            <h2 class="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3">Evolución de tickets {{ $granularidadTexto }} {{ $granularidadContexto }}</h2>
+            <h2 class="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3">Evolución de tickets {{ $granularidadTexto }} {{ $granularidadContexto }}{{ $tendenciaComparada ? ($granularidadContexto ? ' vs ' : '· vs ').lcfirst($tendenciaComparada) : '' }}</h2>
 
             <div
                 wire:key="chart-tendencia-{{ $periodoKey }}"

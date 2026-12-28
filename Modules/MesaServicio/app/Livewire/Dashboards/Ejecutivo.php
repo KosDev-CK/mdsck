@@ -289,10 +289,10 @@ class Ejecutivo extends Component
      * `null` en la propiedad correspondiente significa "sin filtro activo
      * en esa dimensión" y no toca la query.
      */
-    private function ticketsEnRango(): Builder
+    private function ticketsEnRango(?Carbon $inicio = null, ?Carbon $fin = null): Builder
     {
         return SdpTicket::query()
-            ->whereBetween('created_time', [$this->inicio(), $this->fin()])
+            ->whereBetween('created_time', [$inicio ?? $this->inicio(), $fin ?? $this->fin()])
             ->when(
                 $this->categoriaFiltro !== null,
                 fn (Builder $q) => $this->categoriaFiltro === self::SIN_DATO
@@ -714,22 +714,33 @@ class Ejecutivo extends Component
      */
     private function tendenciaOption(Collection $ticketsTotal): array
     {
+        $anterior = $this->conteosDelAnioAnterior();
         $longitud = $this->longitudSubstrPeriodo();
 
         $porPeriodo = $ticketsTotal
             ->groupBy(fn (TicketResumen $t) => $t->periodo($longitud))
-            ->map->count()
-            ->sortKeys();
+            ->map->count();
 
-        return [
+        // El eje junta los periodos de ambos años: un mes con tickets solo el
+        // año pasado también se compara.
+        $periodos = $porPeriodo->keys()->merge($anterior->keys())->unique()->sort()->values();
+
+        // Un periodo que todavía no llega no es "cero tickets": se deja sin punto.
+        $ahora = substr(now()->format('Y-m-d H'), 0, $this->longitudSubstrPeriodo());
+        $actual = $periodos->map(fn (string $p) => $porPeriodo->get($p) ?? ($p > $ahora ? null : 0));
+
+        [$nombreActual, $nombreAnterior] = $this->nombresComparativo();
+
+        $option = [
             'tooltip' => ['trigger' => 'axis'],
             'xAxis' => [
                 'type' => 'category',
                 'boundaryGap' => false,
-                'data' => $porPeriodo->keys()->map(fn ($p) => $this->etiquetaGranular($p))->all(),
+                'data' => $periodos->map(fn (string $p) => $this->etiquetaGranular($p))->all(),
             ],
             'yAxis' => ['type' => 'value'],
             'series' => [[
+                'name' => $nombreActual,
                 'type' => 'line',
                 'smooth' => true,
                 'symbol' => 'circle',
@@ -746,9 +757,88 @@ class Ejecutivo extends Component
                     'fontSize' => 18,
                     'fontWeight' => 'bold',
                 ],
-                'data' => $porPeriodo->values()->all(),
+                'data' => $actual->all(),
             ]],
         ];
+
+        if ($anterior->isEmpty()) {
+            return $option;
+        }
+
+        // Etiquetas del año anterior: arriba del punto si supera al actual y
+        // abajo si no, para no encimarse; las muy bajas se omiten (chocan con
+        // el eje) y se consultan en el tooltip.
+        $minimoEtiquetado = max($porPeriodo->max() ?? 0, $anterior->max()) * 0.08;
+
+        $option['legend'] = ['bottom' => 0];
+        $option['grid'] = ['left' => 8, 'right' => 24, 'top' => 32, 'bottom' => 32, 'containLabel' => true];
+        $option['series'][] = [
+            'name' => $nombreAnterior,
+            'type' => 'line',
+            'smooth' => true,
+            'symbol' => 'circle',
+            'symbolSize' => 6,
+            'itemStyle' => ['color' => '#9ca3af'],
+            'lineStyle' => ['width' => 2, 'type' => 'dashed', 'color' => '#9ca3af'],
+            'label' => ['fontSize' => 11, 'color' => '#9ca3af'],
+            'data' => $periodos->map(function (string $p) use ($anterior, $porPeriodo, $minimoEtiquetado) {
+                $valor = $anterior->get($p, 0);
+
+                return [
+                    'value' => $valor,
+                    'label' => [
+                        'show' => $valor >= $minimoEtiquetado,
+                        'position' => $valor > ($porPeriodo->get($p) ?? 0) ? 'top' : 'bottom',
+                    ],
+                ];
+            })->all(),
+        ];
+
+        return $option;
+    }
+
+    /**
+     * Tickets creados en las mismas fechas un año antes, con los mismos
+     * filtros de selección, contados en SQL (no hace falta cargar las filas).
+     * La llave es el periodo llevado al año actual, para alinear las series.
+     *
+     * @return Collection<string, int>
+     */
+    private function conteosDelAnioAnterior(): Collection
+    {
+        $longitud = $this->longitudSubstrPeriodo();
+
+        $conteos = $this->ticketsEnRango($this->inicio()->subYearNoOverflow(), $this->fin()->subYearNoOverflow())
+            ->toBase()
+            ->selectRaw("SUBSTR(created_time, 1, {$longitud}) as periodo, COUNT(*) as total")
+            ->groupBy('periodo')
+            ->pluck('total', 'periodo');
+
+        $alineados = [];
+
+        foreach ($conteos as $periodo => $total) {
+            $anio = (int) substr($periodo, 0, 4) + 1;
+            $llave = $anio.substr($periodo, 4);
+
+            // El 29 de febrero se suma al 28 cuando el año actual no es bisiesto.
+            if (substr($llave, 5, 5) === '02-29' && ! checkdate(2, 29, $anio)) {
+                $llave = substr_replace($llave, '28', 8, 2);
+            }
+
+            $alineados[$llave] = ($alineados[$llave] ?? 0) + (int) $total;
+        }
+
+        return collect($alineados);
+    }
+
+    /** @return array{0:string, 1:string} nombre de la serie actual y de la del año anterior */
+    private function nombresComparativo(): array
+    {
+        $inicio = $this->inicio();
+
+        return $inicio->year === $this->fin()->year
+            ? [(string) $inicio->year, (string) ($inicio->year - 1)]
+            : ['Periodo actual', 'Año anterior'];
     }
 
     /**
@@ -1480,7 +1570,8 @@ class Ejecutivo extends Component
             'solicitudes' => $ticketsTotal->where('tipo_solicitud', 'Solicitud')->count(),
             'requerimientos' => $ticketsTotal->where('tipo_solicitud', 'Requerimiento')->count(),
             'combinados' => $ticketsTotal->filter(fn (TicketResumen $t) => $t->combinado_con_display_id !== null)->count(),
-            'tendenciaOption' => $this->tendenciaOption($ticketsTotal),
+            'tendenciaOption' => $tendenciaOption = $this->tendenciaOption($ticketsTotal),
+            'tendenciaComparada' => isset($tendenciaOption['series'][1]) ? $tendenciaOption['series'][1]['name'] : null,
             'categoriaOption' => $this->categoriaOption($desgloseCategoria),
             'categoriaTabla' => $this->desgloseCategoriaTabla($desgloseCategoria),
             'slaPorMesOption' => $this->slaPorMesOption($ticketsSla),
