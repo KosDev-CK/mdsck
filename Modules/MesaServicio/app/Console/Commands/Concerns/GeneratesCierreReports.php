@@ -498,21 +498,11 @@ trait GeneratesCierreReports
     }
 
     /**
-     * Tickets pendientes creados hasta $hasta. Pendiente = estado relacionado
-     * de tipo en_curso o, sin la relación (sdp_ticket_status_id nulo), un
-     * estado_nombre que coincide con un estado en_curso del catálogo.
+     * Tickets pendientes (SdpTicket::scopePendientes) creados hasta $hasta.
      */
     protected function pendientes(Carbon $hasta): Builder
     {
-        $nombresEnCurso = SdpTicketStatus::enCurso()->pluck('nombre');
-
-        return SdpTicket::query()
-            ->where('created_time', '<=', $hasta)
-            ->where(fn (Builder $query) => $query
-                ->whereHas('ticketStatus', fn (Builder $q) => $q->where('tipo', SdpTicketStatus::TIPO_EN_CURSO))
-                ->orWhere(fn (Builder $q) => $q
-                    ->whereNull('sdp_ticket_status_id')
-                    ->whereIn('estado_nombre', $nombresEnCurso)));
+        return SdpTicket::pendientes()->where('created_time', '<=', $hasta);
     }
 
     /**

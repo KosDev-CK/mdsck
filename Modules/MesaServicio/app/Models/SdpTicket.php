@@ -117,6 +117,22 @@ class SdpTicket extends Model
      * más de 10 minutos y todavía sin responded_time — cálculo on-demand,
      * sin tabla propia de alertas.
      */
+    /**
+     * Pendiente = estado relacionado de tipo en_curso o, sin la relación
+     * (sdp_ticket_status_id nulo), un estado_nombre que coincide con un estado
+     * en_curso del catálogo.
+     */
+    public function scopePendientes(Builder $query): Builder
+    {
+        $nombresEnCurso = SdpTicketStatus::enCurso()->pluck('nombre');
+
+        return $query->where(fn (Builder $grupo) => $grupo
+            ->whereHas('ticketStatus', fn (Builder $q) => $q->where('tipo', SdpTicketStatus::TIPO_EN_CURSO))
+            ->orWhere(fn (Builder $q) => $q
+                ->whereNull('sdp_ticket_status_id')
+                ->whereIn('estado_nombre', $nombresEnCurso)));
+    }
+
     public function scopeSlaPrimeraRespuestaVencida(Builder $query): Builder
     {
         return $query->whereNull('responded_time')

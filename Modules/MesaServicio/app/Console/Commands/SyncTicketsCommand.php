@@ -88,7 +88,8 @@ class SyncTicketsCommand extends Command
     use PaginatesSdpResults;
 
     protected $signature = 'sdp:sync-tickets {--desde= : Fecha (Y-m-d) desde la cual sincronizar manualmente, ignorando la marca de agua incremental — para una resincronización acotada (backfill de prueba o correctivo)}
-        {--pendientes : Trae todos los tickets en estado "en curso" sin importar su fecha (importación del backlog vigente); no toca la marca de agua}';
+        {--pendientes : Trae todos los tickets en estado "en curso" sin importar su fecha (importación del backlog vigente); no toca la marca de agua}
+        {--conciliar : Compara los pendientes locales contra SDP y vuelve a consultar solo las diferencias; no toca la marca de agua ni envía encuestas}';
 
     protected $description = 'Sincroniza el espejo local de tickets (sdp_tickets) desde ServiceDesk Plus, de forma incremental por marca de agua';
 
@@ -127,6 +128,16 @@ class SyncTicketsCommand extends Command
         $combinadoStatusId = SdpTicketStatus::where('nombre', 'Combinado')->value('id');
 
         $desde = $this->option('desde');
+
+        if ($this->option('conciliar')) {
+            if ($desde !== null || $this->option('pendientes')) {
+                $this->error('--conciliar no se combina con --desde ni con --pendientes.');
+
+                return self::FAILURE;
+            }
+
+            return $this->conciliar($client, $combinadoStatusId);
+        }
 
         if ($desde !== null) {
             try {
@@ -228,6 +239,86 @@ class SyncTicketsCommand extends Command
         }
 
         $this->info("Tickets sincronizados: {$total}.");
+
+        return self::SUCCESS;
+    }
+
+    /**
+     * Barrido del backlog: pide a SDP solo los ids de los tickets pendientes
+     * (sin historial, unas cuantas páginas) y vuelve a consultar por id nada
+     * más las diferencias contra el espejo local, en ambos sentidos. La
+     * condición "id is [..]" se verificó contra la instancia real (devuelve
+     * exactamente los pedidos). No envía encuestas: lo que corrige puede
+     * llevar tiempo cerrado. Un pendiente local que SDP ya no devuelve ni por
+     * id (eliminado) solo se reporta, no se modifica.
+     */
+    private function conciliar(SdpClient $client, ?int $combinadoStatusId): int
+    {
+        $nombresEnCurso = SdpTicketStatus::enCurso()->pluck('nombre')->all();
+
+        if ($nombresEnCurso === []) {
+            $this->error('No hay estados "en curso" en el catálogo; corre sdp:sync-ticket-statuses.');
+
+            return self::FAILURE;
+        }
+
+        try {
+            $remotos = collect();
+            $startIndex = 1;
+            $rowCount = 100;
+            $criterio = [['field' => 'status.name', 'condition' => 'is', 'values' => $nombresEnCurso]];
+
+            do {
+                $payload = $client->listRequests($criterio, ['id'], $startIndex, $rowCount);
+                $requests = $payload['requests'] ?? [];
+                $remotos = $remotos->concat(array_map(fn (array $r) => (string) ($r['id'] ?? ''), $requests));
+                $hasMore = $this->hasMoreRows($payload['list_info'] ?? [], $startIndex, $rowCount, count($requests));
+                $startIndex += $rowCount;
+            } while ($hasMore);
+
+            $locales = SdpTicket::pendientes()->pluck('sdp_id')->map(fn ($id) => (string) $id);
+            $remotos = $remotos->filter()->unique();
+            $diferencias = $locales->diff($remotos)->concat($remotos->diff($locales))->values();
+            $devueltos = collect();
+
+            foreach ($diferencias->chunk($rowCount) as $lote) {
+                $ids = $lote->values()->all();
+                $payload = $client->listRequests(
+                    [['field' => 'id', 'condition' => 'is', 'values' => $ids]],
+                    self::FIELDS_REQUIRED,
+                    1,
+                    $rowCount
+                );
+
+                foreach ($payload['requests'] ?? [] as $ticket) {
+                    if (! in_array((string) ($ticket['id'] ?? ''), $ids, true)) {
+                        continue;
+                    }
+
+                    $localTicket = $this->upsertTicket($ticket);
+                    $this->detectMergesFromHistory($client, $localTicket, $combinadoStatusId);
+                    $devueltos->push((string) $ticket['id']);
+                }
+            }
+        } catch (\Throwable $e) {
+            $this->error("No se pudo conciliar el backlog: {$e->getMessage()}");
+
+            return self::FAILURE;
+        }
+
+        // Una fusión detectada arriba ya pudo sacar al absorbido de pendientes.
+        $noEncontrados = SdpTicket::pendientes()
+            ->whereIn('sdp_id', $diferencias->diff($devueltos)->all())
+            ->pluck('display_id');
+
+        if ($noEncontrados->isNotEmpty()) {
+            $this->warn("Pendientes locales que SDP ya no devuelve: {$noEncontrados->implode(', ')}.");
+            Log::warning('Conciliación de backlog: tickets pendientes que SDP ya no devuelve.', [
+                'display_ids' => $noEncontrados->all(),
+            ]);
+        }
+
+        $this->info("Pendientes en SDP: {$remotos->count()}. Diferencias: {$diferencias->count()}. Actualizados: {$devueltos->count()}.");
 
         return self::SUCCESS;
     }

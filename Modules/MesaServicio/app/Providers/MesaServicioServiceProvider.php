@@ -156,6 +156,18 @@ class MesaServicioServiceProvider extends ModuleServiceProvider
         // completo antes de cortar el cierre.
         $schedule->command('sdp:daily-close')->dailyAt('00:05')->timezone(SdpReport::ZONA_HORARIA);
 
+        // Barrido del backlog 3 días antes del cierre de mes: corrige lo que
+        // la sincronización por hora pudiera haber dejado desfasado, antes de
+        // las cifras de fin de mes.
+        $schedule->command('sdp:sync-tickets --conciliar')
+            ->dailyAt('00:20')
+            ->timezone(SdpReport::ZONA_HORARIA)
+            ->when(fn () => now(SdpReport::ZONA_HORARIA)->day === now(SdpReport::ZONA_HORARIA)->daysInMonth - 3);
+
+        // Backlog diario (pendientes hasta ayer), después del cierre diario y
+        // del barrido. No notifica a nadie.
+        $schedule->command('sdp:backlog-report')->dailyAt('00:45')->timezone(SdpReport::ZONA_HORARIA);
+
         // Cierre semanal — procesa "la semana pasada completa" (lunes a
         // domingo) por defecto (ver WeeklyCloseCommand). Corre los lunes a las
         // 00:10, entre el cierre diario y el mensual.

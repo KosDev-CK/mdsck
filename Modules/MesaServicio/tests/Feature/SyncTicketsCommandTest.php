@@ -2,6 +2,7 @@
 
 namespace Modules\MesaServicio\Tests\Feature;
 
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
@@ -348,6 +349,71 @@ class SyncTicketsCommandTest extends TestCase
         Http::assertSent(fn ($request) => str_contains(urldecode($request->url()), '"field":"status.name","condition":"is","values":["Abierto"]'));
         $this->assertNull(SdpSyncState::get(SdpSyncState::KEY_TICKETS));
         $this->assertSame(1, SdpTicket::count());
+    }
+
+    public function test_conciliar_requeries_only_the_differences_without_moving_the_watermark(): void
+    {
+        $abierto = SdpTicketStatus::create([
+            'sdp_id' => 's1', 'nombre' => 'Abierto', 'tipo' => SdpTicketStatus::TIPO_EN_CURSO, 'activo' => true,
+        ]);
+        SdpTicketStatus::create([
+            'sdp_id' => 's2', 'nombre' => 'Cerrado', 'tipo' => SdpTicketStatus::TIPO_COMPLETADO, 'activo' => true,
+        ]);
+        foreach (['igual', 'cerrado-en-sdp', 'eliminado'] as $id) {
+            SdpTicket::create([
+                'sdp_id' => $id, 'display_id' => "F-{$id}", 'asunto' => 'x', 'created_time' => now(),
+                'sdp_ticket_status_id' => $abierto->id, 'estado_nombre' => 'Abierto',
+            ]);
+        }
+
+        $consultadosPorId = [];
+        Http::fake(function ($request) use (&$consultadosPorId) {
+            if (str_contains($request->url(), 'oauth')) {
+                return Http::response(['access_token' => 'fake-access-token'], 200);
+            }
+            if (str_contains($request->url(), 'history')) {
+                return Http::response(['history' => []], 200);
+            }
+
+            parse_str(parse_url($request->url(), PHP_URL_QUERY), $query);
+            $criterio = json_decode($query['input_data'], true)['list_info']['search_criteria'][0];
+
+            if ($criterio['field'] === 'status.name') {
+                return Http::response(['requests' => [['id' => 'igual'], ['id' => 'nuevo']]], 200);
+            }
+
+            $consultadosPorId = $criterio['values'];
+
+            return Http::response(['requests' => [
+                $this->ticket(['id' => 'cerrado-en-sdp', 'status' => ['name' => 'Cerrado']]),
+                $this->ticket(['id' => 'nuevo']),
+            ]], 200);
+        });
+
+        $this->artisan('sdp:sync-tickets', ['--conciliar' => true])
+            ->expectsOutputToContain('F-eliminado')
+            ->assertSuccessful();
+
+        $this->assertEqualsCanonicalizing(['cerrado-en-sdp', 'eliminado', 'nuevo'], $consultadosPorId);
+        $this->assertSame('Cerrado', SdpTicket::where('sdp_id', 'cerrado-en-sdp')->value('estado_nombre'));
+        $this->assertSame(1, SdpTicket::where('sdp_id', 'nuevo')->count());
+        $this->assertNull(SdpSyncState::get(SdpSyncState::KEY_TICKETS));
+    }
+
+    public function test_the_backlog_sweep_runs_three_days_before_month_end_and_the_report_daily(): void
+    {
+        $eventos = collect(app(Schedule::class)->events());
+        $barrido = $eventos->first(fn ($e) => str_contains((string) $e->command, '--conciliar'));
+        $backlog = $eventos->first(fn ($e) => str_contains((string) $e->command, 'sdp:backlog-report'));
+
+        $this->assertSame('20 0 * * *', $barrido->expression);
+        $this->assertSame('45 0 * * *', $backlog->expression);
+
+        // Diciembre cierra el 31: corre el 28 y no el 27.
+        $this->travelTo(Carbon::parse('2026-12-28 06:20:00'));
+        $this->assertTrue($barrido->filtersPass(app()));
+        $this->travelTo(Carbon::parse('2026-12-27 06:20:00'));
+        $this->assertFalse($barrido->filtersPass(app()));
     }
 
     public function test_invalid_desde_option_fails_gracefully(): void
