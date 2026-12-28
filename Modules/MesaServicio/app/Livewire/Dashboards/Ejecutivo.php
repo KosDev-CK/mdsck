@@ -735,26 +735,18 @@ class Ejecutivo extends Component
             'tooltip' => ['trigger' => 'axis'],
             'xAxis' => [
                 'type' => 'category',
-                'boundaryGap' => false,
                 'data' => $periodos->map(fn (string $p) => $this->etiquetaGranular($p))->all(),
             ],
             'yAxis' => ['type' => 'value'],
             'series' => [[
                 'name' => $nombreActual,
-                'type' => 'line',
-                'smooth' => true,
-                'symbol' => 'circle',
-                'symbolSize' => 8,
-                'lineStyle' => ['width' => 3],
-                // El relleno real (degradado de color a transparente) lo
-                // arma `conDegradadoDeArea()` en charts.js con el color
-                // semántico ya resuelto en runtime — aquí solo se declara
-                // que la serie SÍ lleva área, sin fijar un color de marca.
-                'areaStyle' => [],
+                'type' => 'bar',
+                'barMaxWidth' => 40,
+                'itemStyle' => ['borderRadius' => [4, 4, 0, 0]],
                 'label' => [
                     'show' => true,
                     'position' => 'top',
-                    'fontSize' => 18,
+                    'fontSize' => 14,
                     'fontWeight' => 'bold',
                 ],
                 'data' => $actual->all(),
@@ -780,7 +772,9 @@ class Ejecutivo extends Component
             'symbolSize' => 6,
             'itemStyle' => ['color' => '#9ca3af'],
             'lineStyle' => ['width' => 2, 'type' => 'dashed', 'color' => '#9ca3af'],
-            'label' => ['fontSize' => 11, 'color' => '#9ca3af'],
+            // Con fondo propio para que se lea también encima de una barra.
+            'label' => ['fontSize' => 11, 'color' => '#f3f4f6', 'backgroundColor' => '#4b5563', 'padding' => [2, 4], 'borderRadius' => 3],
+            'z' => 3,
             'data' => $periodos->map(function (string $p) use ($anterior, $porPeriodo, $minimoEtiquetado) {
                 $valor = $anterior->get($p, 0);
 

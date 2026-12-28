@@ -557,6 +557,7 @@ class EjecutivoTest extends TestCase
 
         // Ene, Feb y Mar: diciembre 2025 queda fuera de las mismas fechas.
         $this->assertSame(['2026', '2025'], array_column($series, 'name'));
+        $this->assertSame(['bar', 'line'], array_column($series, 'type'));
         $this->assertSame([1, 0, 1], $series[0]['data']);
         $this->assertSame([2, 1, 0], array_column($series[1]['data'], 'value'));
     }
