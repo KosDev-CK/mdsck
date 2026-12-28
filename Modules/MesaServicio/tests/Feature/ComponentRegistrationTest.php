@@ -11,6 +11,7 @@ use Modules\MesaServicio\Livewire\Catalogos\Slas;
 use Modules\MesaServicio\Livewire\Catalogos\Tecnicos;
 use Modules\MesaServicio\Livewire\Dashboard;
 use Modules\MesaServicio\Livewire\Dashboards\Analitico;
+use Modules\MesaServicio\Livewire\Dashboards\Backlog;
 use Modules\MesaServicio\Livewire\Dashboards\Ejecutivo;
 use Modules\MesaServicio\Livewire\Dashboards\Operacion;
 use Modules\MesaServicio\Livewire\Reportes\Index as ReportesIndex;
@@ -43,6 +44,7 @@ class ComponentRegistrationTest extends TestCase
             ['mesaservicio.dashboards.ejecutivo', Ejecutivo::class],
             ['mesaservicio.dashboards.analitico', Analitico::class],
             ['mesaservicio.dashboards.operacion', Operacion::class],
+            ['mesaservicio.dashboards.backlog', Backlog::class],
         ];
     }
 

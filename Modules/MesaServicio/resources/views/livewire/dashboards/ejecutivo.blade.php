@@ -17,6 +17,25 @@
         @endif
     </x-ui.toast-group>
 
+    <div class="flex gap-1 border-b border-gray-200 dark:border-gray-800">
+        @foreach (['resumen' => 'Resumen', 'backlog' => 'Backlog'] as $clave => $etiqueta)
+            <button
+                type="button"
+                wire:click="$set('pestana', '{{ $clave }}')"
+                wire:key="pestana-{{ $clave }}"
+                class="-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors
+                    {{ ($pestana === 'backlog') === ($clave === 'backlog')
+                        ? 'border-primary text-primary'
+                        : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200' }}"
+            >
+                {{ $etiqueta }}
+            </button>
+        @endforeach
+    </div>
+
+    @if ($pestana === 'backlog')
+        <livewire:mesaservicio.dashboards.backlog />
+    @else
     {{-- Resumen del periodo activo (siempre visible, aunque el panel esté cerrado) + botón para abrirlo. --}}
     <div class="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
         <button
@@ -585,6 +604,8 @@
             </div>
         @endif
     </x-ui.card>
+
+    @endif
 
     <x-ui.help-modal titulo="Dashboard Ejecutivo" :pdf-url="route('mesaservicio.ayuda.pdf', 'dashboard-ejecutivo')">
         @include('mesaservicio::ayuda.contenido', ['contenido' => \Modules\MesaServicio\Support\Ayuda\AyudaCatalog::contenido('dashboard-ejecutivo')])

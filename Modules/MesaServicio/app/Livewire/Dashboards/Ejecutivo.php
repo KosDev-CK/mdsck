@@ -6,6 +6,7 @@ use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 use Modules\MesaServicio\Models\SdpSlaDefinition;
 use Modules\MesaServicio\Models\SdpTicket;
@@ -73,6 +74,10 @@ class Ejecutivo extends Component
      * colisionar con un valor real de esas columnas.
      */
     private const SIN_DATO = '__sin_dato__';
+
+    /** 'resumen' (por periodo) o 'backlog' (ver {@see Backlog}). */
+    #[Url]
+    public string $pestana = 'resumen';
 
     /**
      * `$desde`/`$hasta` son el filtro real (único usado por
@@ -1456,6 +1461,12 @@ class Ejecutivo extends Component
 
     public function render()
     {
+        // La pestaña Backlog la calcula su propio componente: no hace falta
+        // cargar el periodo completo para mostrarla.
+        if ($this->pestana === 'backlog') {
+            return view('mesaservicio::livewire.dashboards.ejecutivo');
+        }
+
         $ticketsTotal = $this->ticketsEnRango()
             ->select(self::COLUMNAS_TICKET_EJECUTIVO)
             ->with('ticketStatus')
