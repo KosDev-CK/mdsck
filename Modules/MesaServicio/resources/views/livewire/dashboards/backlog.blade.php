@@ -4,8 +4,8 @@
     </p>
 
     <x-ui.card padding="p-5">
-        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            @foreach (['grupo' => ['Grupo analítico', 'Todos'], 'anio' => ['Año de creación', 'Todos'], 'departamento' => ['Departamento', 'Todos'], 'tecnico' => ['Técnico', 'Todos']] as $filtro => [$etiqueta, $todos])
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+            @foreach (['grupo' => ['Grupo analítico', 'Todos'], 'anio' => ['Año de creación', 'Todos'], 'departamento' => ['Departamento', 'Todos'], 'tecnico' => ['Técnico', 'Todos'], 'categoria' => ['Categoría', 'Todas']] as $filtro => [$etiqueta, $todos])
                 <x-ui.select :label="$etiqueta" :name="$filtro" wire:model.live="{{ $filtro }}" wire:key="filtro-{{ $filtro }}">
                     <option value="">{{ $todos }}</option>
                     @foreach ($opciones[$filtro] as $valor => $texto)
@@ -14,6 +14,10 @@
                 </x-ui.select>
             @endforeach
         </div>
+
+        <p class="mt-3 text-xs text-gray-500 dark:text-gray-400">
+            Haz clic en una barra de las gráficas para filtrar; otro clic en la misma la quita.
+        </p>
 
         @if ($hayFiltros)
             <button type="button" wire:click="limpiarFiltros" class="mt-3 text-xs font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
@@ -44,7 +48,10 @@
                         wire:ignore
                         x-data="{
                             chart: null,
-                            async init() { this.chart = await window.initChart(this.$el, @js($grafica['option'])); },
+                            async init() {
+                                this.chart = await window.initChart(this.$el, @js($grafica['option']));
+                                this.chart.onClick((params) => $wire.filtrarPorGrafica('{{ $clave }}', params.name));
+                            },
                             destroy() { this.chart?.dispose(); },
                         }"
                         style="height: {{ $grafica['alto'] }}px"

@@ -123,4 +123,23 @@ class BacklogTest extends TestCase
     {
         Livewire::test(Backlog::class)->assertSee('Sin backlog');
     }
+
+    public function test_clicking_a_chart_bar_filters_and_a_second_click_clears_it(): void
+    {
+        $abierto = $this->estado(SdpTicketStatus::TIPO_EN_CURSO);
+
+        $this->ticket('2026-12-01 09:00:00', $abierto, ['categoria' => 'Oracle']);
+        $this->ticket('2026-12-02 09:00:00', $abierto, ['categoria' => 'Software']);
+
+        Livewire::test(Backlog::class)
+            ->call('filtrarPorGrafica', 'temas', 'Oracle')
+            ->assertSet('categoria', 'Oracle')
+            ->assertViewHas('total', 1)
+            ->call('filtrarPorGrafica', 'temas', 'Oracle')
+            ->assertSet('categoria', '')
+            ->assertViewHas('total', 2)
+            ->call('filtrarPorGrafica', 'grupos', 'Sin grupo analítico')
+            ->assertSet('grupo', 'Sin grupo analítico')
+            ->assertViewHas('total', 2);
+    }
 }

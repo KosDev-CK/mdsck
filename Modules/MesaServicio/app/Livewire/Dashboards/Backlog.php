@@ -49,16 +49,39 @@ class Backlog extends Component
 
     public string $tecnico = '';
 
+    public string $categoria = '';
+
+    /** Gráfica (llave en render()) => filtro que pone al hacer clic en una barra. */
+    private const FILTRO_POR_GRAFICA = [
+        'grupos' => 'grupo',
+        'tecnicos' => 'tecnico',
+        'temas' => 'categoria',
+        'departamentos' => 'departamento',
+    ];
+
     public function updated(string $propiedad): void
     {
-        if (in_array($propiedad, ['grupo', 'anio', 'departamento', 'tecnico'], true)) {
+        if (in_array($propiedad, ['grupo', 'anio', 'departamento', 'tecnico', 'categoria'], true)) {
             $this->resetPage();
         }
     }
 
     public function limpiarFiltros(): void
     {
-        $this->reset('grupo', 'anio', 'departamento', 'tecnico');
+        $this->reset('grupo', 'anio', 'departamento', 'tecnico', 'categoria');
+        $this->resetPage();
+    }
+
+    /** Clic en una barra: filtra todo por ese valor; un segundo clic lo quita. */
+    public function filtrarPorGrafica(string $grafica, string $valor): void
+    {
+        $filtro = self::FILTRO_POR_GRAFICA[$grafica] ?? null;
+
+        if ($filtro === null) {
+            return;
+        }
+
+        $this->{$filtro} = $this->{$filtro} === $valor ? '' : $valor;
         $this->resetPage();
     }
 
@@ -70,6 +93,7 @@ class Backlog extends Component
             'anio' => (string) $ticket->created_time->copy()->setTimezone(SdpReport::ZONA_HORARIA)->year,
             'departamento' => filled($ticket->departamento) ? $ticket->departamento : self::SIN_DATO,
             'tecnico' => $ticket->technician?->nombre ?? self::SIN_DATO,
+            'categoria' => filled($ticket->categoria) ? $ticket->categoria : self::SIN_DATO,
         ];
     }
 
@@ -94,6 +118,7 @@ class Backlog extends Component
             'anio' => $valores->pluck('anio')->unique()->sortDesc()->mapWithKeys(fn ($v) => [$v => $v])->all(),
             'departamento' => $opciones('departamento', 'Sin departamento'),
             'tecnico' => $opciones('tecnico', 'Sin asignar'),
+            'categoria' => $opciones('categoria', 'Sin categoría'),
         ];
     }
 
@@ -104,7 +129,7 @@ class Backlog extends Component
     private function filtrar(Collection $tickets): Collection
     {
         $activos = array_filter(
-            ['grupo' => $this->grupo, 'anio' => $this->anio, 'departamento' => $this->departamento, 'tecnico' => $this->tecnico],
+            ['grupo' => $this->grupo, 'anio' => $this->anio, 'departamento' => $this->departamento, 'tecnico' => $this->tecnico, 'categoria' => $this->categoria],
             fn (string $v) => $v !== ''
         );
 
@@ -253,7 +278,7 @@ class Backlog extends Component
             'detalle' => $detalle,
             'antiguedad' => $antiguedad,
             'grupoDe' => fn (SdpTicket $t) => $this->grupoAnaliticoDe($t),
-            'hayFiltros' => $this->grupo.$this->anio.$this->departamento.$this->tecnico !== '',
+            'hayFiltros' => $this->grupo.$this->anio.$this->departamento.$this->tecnico.$this->categoria !== '',
             'total' => $tickets->count(),
             'promedio' => $dias->avg(),
             'minimo' => $dias->min(),
