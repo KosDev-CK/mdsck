@@ -276,8 +276,8 @@ class EjecutivoTest extends TestCase
 
     public function test_changing_ejercicio_with_mes_todo_el_anio_acota_al_anio_calendario_completo(): void
     {
-        SdpTicket::create(['sdp_id' => 'tk-1', 'asunto' => 'Enero de este año', 'created_time' => now()->startOfYear()]);
-        SdpTicket::create(['sdp_id' => 'tk-2', 'asunto' => 'Diciembre de este año', 'created_time' => now()->endOfYear()]);
+        SdpTicket::create(['sdp_id' => 'tk-1', 'asunto' => 'Enero de este año', 'created_time' => now('America/Mexico_City')->startOfYear()->utc()]);
+        SdpTicket::create(['sdp_id' => 'tk-2', 'asunto' => 'Diciembre de este año', 'created_time' => now('America/Mexico_City')->endOfYear()->utc()]);
         SdpTicket::create(['sdp_id' => 'tk-3', 'asunto' => 'Año pasado', 'created_time' => now()->subYear()]);
 
         $this->actingAs($this->actingUser());
@@ -450,8 +450,8 @@ class EjecutivoTest extends TestCase
 
     public function test_granularidad_switches_to_hora_for_a_single_day_range(): void
     {
-        SdpTicket::create(['sdp_id' => 'tk-1', 'asunto' => 'A', 'created_time' => '2026-03-02 08:00:00']);
-        SdpTicket::create(['sdp_id' => 'tk-2', 'asunto' => 'B', 'created_time' => '2026-03-02 14:00:00']);
+        SdpTicket::create(['sdp_id' => 'tk-1', 'asunto' => 'A', 'created_time' => '2026-03-02 14:00:00']);
+        SdpTicket::create(['sdp_id' => 'tk-2', 'asunto' => 'B', 'created_time' => '2026-03-02 20:00:00']);
 
         $this->actingAs($this->actingUser());
 
@@ -467,6 +467,25 @@ class EjecutivoTest extends TestCase
         $this->assertCount(2, $tendencia['xAxis']['data']);
         $this->assertContains('08:00', $tendencia['xAxis']['data']);
         $this->assertContains('14:00', $tendencia['xAxis']['data']);
+    }
+
+    public function test_periods_and_range_limits_follow_mexico_time(): void
+    {
+        // 31 de marzo 23:30 y 1 de abril 00:30 en México; ambos son abril en UTC.
+        SdpTicket::create(['sdp_id' => 'tk-1', 'asunto' => 'Marzo', 'created_time' => '2026-04-01 05:30:00']);
+        SdpTicket::create(['sdp_id' => 'tk-2', 'asunto' => 'Abril', 'created_time' => '2026-04-01 06:30:00']);
+
+        $this->actingAs($this->actingUser());
+
+        $component = Livewire::test(Ejecutivo::class)
+            ->set('desde', '2026-03-01')
+            ->set('hasta', '2026-03-31')
+            ->assertViewHas('totalTickets', 1);
+
+        $component->set('hasta', '2026-04-30')
+            ->assertViewHas('totalTickets', 2)
+            ->call('seleccionarPeriodo', '2026-03')
+            ->assertViewHas('totalTickets', 1);
     }
 
     public function test_periodo_filtro_texto_shows_anio_for_a_full_or_year_to_date_range(): void

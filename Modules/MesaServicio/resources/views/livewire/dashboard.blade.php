@@ -81,7 +81,7 @@
                                 Sin asignar
                             @endif
                         </td>
-                        <td class="py-2 text-gray-500 dark:text-gray-400">{{ $ticket->created_time->format('d/m/Y H:i') }}</td>
+                        <td class="py-2 text-gray-500 dark:text-gray-400">{{ $ticket->created_time->copy()->setTimezone(\Modules\MesaServicio\Models\SdpReport::ZONA_HORARIA)->format('d/m/Y H:i') }}</td>
                         <td class="py-2 text-gray-500 dark:text-gray-400">{{ $ticket->solicitante_nombre }}</td>
                     </tr>
                 @endforeach

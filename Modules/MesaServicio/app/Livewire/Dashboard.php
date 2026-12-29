@@ -2,6 +2,8 @@
 
 namespace Modules\MesaServicio\Livewire;
 
+use Modules\MesaServicio\Models\SdpReport;
+use Illuminate\Support\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Artisan;
@@ -69,9 +71,21 @@ class Dashboard extends Component
         return SdpTicket::query()->when($this->soloNivel1, fn (Builder $q) => $q->deTecnicosNivel1());
     }
 
+    /**
+     * El día de hoy en México, expresado en UTC como están guardadas las fechas.
+     *
+     * @return array{0: Carbon, 1: Carbon}
+     */
+    private function rangoDeHoy(): array
+    {
+        $hoy = now(SdpReport::ZONA_HORARIA);
+
+        return [$hoy->copy()->startOfDay()->utc(), $hoy->copy()->endOfDay()->utc()];
+    }
+
     private function creadosHoy(): int
     {
-        return $this->baseQuery()->whereDate('created_time', today())->count();
+        return $this->baseQuery()->whereBetween('created_time', $this->rangoDeHoy())->count();
     }
 
     private function atendidosHoy(): int
@@ -79,9 +93,9 @@ class Dashboard extends Component
         return $this->baseQuery()
             ->whereHas('ticketStatus', fn (Builder $q) => $q->where('tipo', SdpTicketStatus::TIPO_COMPLETADO))
             ->where(function (Builder $q) {
-                $q->whereDate('completed_time', today())
+                $q->whereBetween('completed_time', $this->rangoDeHoy())
                     ->orWhere(function (Builder $q2) {
-                        $q2->whereNull('completed_time')->whereDate('updated_at', today());
+                        $q2->whereNull('completed_time')->whereBetween('updated_at', $this->rangoDeHoy());
                     });
             })
             ->count();

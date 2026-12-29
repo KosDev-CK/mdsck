@@ -2,6 +2,8 @@
 
 namespace Modules\MesaServicio\Services;
 
+use Modules\MesaServicio\Support\TicketResumen;
+use Modules\MesaServicio\Models\SdpReport;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -59,7 +61,7 @@ class PatronesDetector
     public function topCategorias(int $limite = 5): Collection
     {
         return SdpTicket::query()
-            ->whereDate('created_time', today())
+            ->whereBetween('created_time', [$this->inicioHoy(), $this->inicioHoy()->addDay()->subSecond()])
             ->whereNotNull('categoria')
             ->selectRaw('categoria, count(*) as conteo')
             ->groupBy('categoria')
@@ -116,22 +118,29 @@ class PatronesDetector
 
     private function inicioVentana(): Carbon
     {
-        return today()->subDays(self::VENTANA_DIAS);
+        return $this->inicioHoy()->subDays(self::VENTANA_DIAS);
+    }
+
+    /** Medianoche de hoy en México, en UTC como están guardadas las fechas. */
+    private function inicioHoy(): Carbon
+    {
+        return now(SdpReport::ZONA_HORARIA)->startOfDay()->utc();
     }
 
     private function historicoQuery(): Builder
     {
         return SdpTicket::query()
             ->where('created_time', '>=', $this->inicioVentana())
-            ->where('created_time', '<', today());
+            ->where('created_time', '<', $this->inicioHoy());
     }
 
     private function diasConDatos(): int
     {
         return $this->historicoQuery()
-            ->selectRaw('DATE(created_time) as dia')
-            ->distinct()
-            ->pluck('dia')
+            ->toBase()
+            ->pluck('created_time')
+            ->map(fn (string $fecha) => substr(TicketResumen::horaLocal($fecha), 0, 10))
+            ->unique()
             ->count();
     }
 }

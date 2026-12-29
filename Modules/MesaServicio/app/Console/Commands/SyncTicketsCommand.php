@@ -2,6 +2,7 @@
 
 namespace Modules\MesaServicio\Console\Commands;
 
+use Modules\MesaServicio\Models\SdpReport;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -143,7 +144,7 @@ class SyncTicketsCommand extends Command
 
         if ($desde !== null) {
             try {
-                $desdeInicioDia = Carbon::parse($desde)->startOfDay();
+                $desdeInicioDia = Carbon::parse($desde, SdpReport::ZONA_HORARIA)->startOfDay();
             } catch (\Throwable) {
                 $this->error("Fecha inválida: {$desde}. Usa el formato Y-m-d.");
 

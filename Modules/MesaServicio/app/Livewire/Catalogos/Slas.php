@@ -2,6 +2,7 @@
 
 namespace Modules\MesaServicio\Livewire\Catalogos;
 
+use Modules\MesaServicio\Models\SdpReport;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -52,8 +53,9 @@ class Slas extends Component
 
     public function mount(): void
     {
-        $this->desde = now()->startOfMonth()->toDateString();
-        $this->hasta = now()->toDateString();
+        $hoy = now(SdpReport::ZONA_HORARIA);
+        $this->desde = $hoy->copy()->startOfMonth()->toDateString();
+        $this->hasta = $hoy->toDateString();
     }
 
     /**
@@ -167,8 +169,8 @@ class Slas extends Component
     {
         return SdpTicket::query()
             ->whereBetween('created_time', [
-                Carbon::parse($this->desde)->startOfDay(),
-                Carbon::parse($this->hasta)->endOfDay(),
+                Carbon::parse($this->desde, SdpReport::ZONA_HORARIA)->startOfDay()->utc(),
+                Carbon::parse($this->hasta, SdpReport::ZONA_HORARIA)->endOfDay()->utc(),
             ])
             ->whereNull('combinado_con_display_id');
     }

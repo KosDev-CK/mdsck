@@ -13,6 +13,6 @@ return [
         ['nombre' => 'Nombre / Correo / Puesto', 'explicacion' => 'Vienen tal cual de ServiceDesk Plus, no son editables aquí.'],
         ['nombre' => 'Estatus', 'explicacion' => 'Activo/Inactivo — lo decide automáticamente el proceso de sincronización (un usuario que deja de estar marcado como técnico en ServiceDesk Plus se marca inactivo aquí), no se edita a mano.'],
         ['nombre' => 'Nivel 1', 'explicacion' => 'Se edita manualmente en esta pantalla. Determina qué técnicos se cuentan al activar el filtro "Solo técnicos Nivel 1" en el Dashboard.'],
-        ['nombre' => 'Grupo analítico', 'explicacion' => 'Se edita manualmente en esta pantalla, eligiendo entre los grupos activos del catálogo "Grupos Analíticos". Independiente de los grupos de trabajo que maneja ServiceDesk Plus.'],
+        ['nombre' => 'Grupo analítico', 'explicacion' => 'Se edita manualmente en esta pantalla, eligiendo entre los grupos activos del catálogo "Grupos Analíticos". Independiente de los grupos de trabajo que maneja ServiceDesk Plus. Con él se separan el reporte de backlog (Reportes) y la pestaña Backlog del Dashboard Ejecutivo; sin grupo, sus tickets aparecen en "Sin grupo analítico".'],
     ],
 ];

@@ -297,7 +297,7 @@ class SyncTicketsCommandTest extends TestCase
 
         $this->artisan('sdp:sync-tickets', ['--desde' => '2026-09-01'])->assertSuccessful();
 
-        $expectedMs = Carbon::parse('2026-09-01')->startOfDay()->getTimestampMs();
+        $expectedMs = Carbon::parse('2026-09-01', 'America/Mexico_City')->startOfDay()->getTimestampMs();
 
         Http::assertSent(function ($request) use ($expectedMs) {
             if (! str_contains($request->url(), '/api/v3/requests')) {

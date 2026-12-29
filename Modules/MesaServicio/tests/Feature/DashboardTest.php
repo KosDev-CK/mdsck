@@ -81,6 +81,19 @@ class DashboardTest extends TestCase
         Livewire::test(Dashboard::class)->assertViewHas('creadosHoy', 1);
     }
 
+    public function test_today_follows_mexico_time(): void
+    {
+        // 28/12 a las 20:00 en México, ya 29/12 en UTC.
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-29 02:00:00'));
+        // 28/12 09:00 (hoy) y 27/12 23:00 (ayer), hora de México.
+        SdpTicket::create(['sdp_id' => 'hoy', 'asunto' => 'A', 'created_time' => '2026-12-28 15:00:00']);
+        SdpTicket::create(['sdp_id' => 'ayer', 'asunto' => 'B', 'created_time' => '2026-12-28 05:00:00']);
+
+        $this->actingAs($this->actingUser());
+
+        Livewire::test(Dashboard::class)->assertViewHas('creadosHoy', 1);
+    }
+
     public function test_it_counts_tickets_completed_today(): void
     {
         $completado = $this->estado(SdpTicketStatus::TIPO_COMPLETADO);

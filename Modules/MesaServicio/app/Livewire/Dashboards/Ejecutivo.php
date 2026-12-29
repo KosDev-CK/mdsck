@@ -2,6 +2,7 @@
 
 namespace Modules\MesaServicio\Livewire\Dashboards;
 
+use Modules\MesaServicio\Models\SdpReport;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -30,13 +31,10 @@ use Modules\MesaServicio\Support\TicketResumen;
  * SLA/tiempo de resolución (ver `ticketsEnRangoExcluyendoCombinados()`),
  * igual que en la pantalla de Cumplimiento de SLA.
  *
- * Todas las consultas de agrupación por periodo usan
- * `SUBSTR(created_time, 1, N)` en vez de `YEAR()`/`MONTH()`/`HOUR()`
- * (funciones nativas de MySQL, la base de producción) a propósito: la
- * suite de pruebas corre contra SQLite en memoria (ver phpunit.xml), que
- * no tiene esas funciones pero sí soporta `SUBSTR()` — mismo espíritu
- * portátil que ya usa `PatronesDetector` con `DATE(created_time)`. El
- * resultado ('YYYY-MM', 'YYYY-MM-DD' o 'YYYY-MM-DD HH' según
+ * Las fechas se guardan en UTC, pero los periodos (mes, día, hora) y los
+ * límites del rango son de México ({@see SdpReport::ZONA_HORARIA}): se
+ * convierten en PHP ({@see TicketResumen::periodo()}). El resultado
+ * ('YYYY-MM', 'YYYY-MM-DD' o 'YYYY-MM-DD HH' según
  * {@see self::granularidad()}) es directamente ordenable como texto y se
  * traduce a una etiqueta legible con `etiquetaGranular()`.
  *
@@ -144,9 +142,10 @@ class Ejecutivo extends Component
 
     public function mount(): void
     {
-        $this->desde = now()->startOfYear()->toDateString();
-        $this->hasta = now()->toDateString();
-        $this->ejercicio = now()->year;
+        $hoy = now(SdpReport::ZONA_HORARIA);
+        $this->desde = $hoy->copy()->startOfYear()->toDateString();
+        $this->hasta = $hoy->toDateString();
+        $this->ejercicio = $hoy->year;
     }
 
     /** Recalcula `$desde`/`$hasta` cuando cambia el selector de año. */
@@ -176,12 +175,12 @@ class Ejecutivo extends Component
 
     private function inicio(): Carbon
     {
-        return Carbon::parse($this->desde)->startOfDay();
+        return Carbon::parse($this->desde, SdpReport::ZONA_HORARIA)->startOfDay();
     }
 
     private function fin(): Carbon
     {
-        return Carbon::parse($this->hasta)->endOfDay();
+        return Carbon::parse($this->hasta, SdpReport::ZONA_HORARIA)->endOfDay();
     }
 
     /**
@@ -257,7 +256,7 @@ class Ejecutivo extends Component
             && $this->desde === $inicio->copy()->startOfYear()->toDateString()
             && (
                 $this->hasta === $inicio->copy()->endOfYear()->toDateString()
-                || $this->hasta === now()->toDateString()
+                || $this->hasta === now(SdpReport::ZONA_HORARIA)->toDateString()
             );
 
         if ($esAnioCompleto) {
@@ -277,8 +276,9 @@ class Ejecutivo extends Component
      */
     private function aniosDisponibles(): array
     {
-        $minimo = (int) (optional(SdpTicket::min('created_time'))->year ?? now()->year);
-        $maximo = now()->year;
+        $primero = SdpTicket::min('created_time');
+        $maximo = now(SdpReport::ZONA_HORARIA)->year;
+        $minimo = $primero ? (int) substr(TicketResumen::horaLocal($primero), 0, 4) : $maximo;
 
         return range(min($minimo, $maximo), $maximo);
     }
@@ -309,7 +309,8 @@ class Ejecutivo extends Component
     private function ticketsEnRango(?Carbon $inicio = null, ?Carbon $fin = null, int $aniosAtras = 0): Builder
     {
         return SdpTicket::query()
-            ->whereBetween('created_time', [$inicio ?? $this->inicio(), $fin ?? $this->fin()])
+            // Los límites son días de México; created_time está en UTC.
+            ->whereBetween('created_time', [($inicio ?? $this->inicio())->copy()->utc(), ($fin ?? $this->fin())->copy()->utc()])
             ->when(
                 $this->categoriaFiltro !== null,
                 fn (Builder $q) => $this->categoriaFiltro === self::SIN_DATO
@@ -328,11 +329,7 @@ class Ejecutivo extends Component
             )
             ->when(
                 $this->periodoFiltro !== null,
-                fn (Builder $q) => $q->where(
-                    'created_time',
-                    'like',
-                    ((int) substr($this->periodoFiltro, 0, 4) - $aniosAtras).substr($this->periodoFiltro, 4).'%'
-                )
+                fn (Builder $q) => $this->filtrarPorPeriodo($q, $aniosAtras)
             )
             ->when(
                 $this->nivelFiltro !== null,
@@ -346,6 +343,27 @@ class Ejecutivo extends Component
             )
             // 'vencidos' depende del cálculo de SLA y se filtra en cargarTickets().
             ->when($this->estadoFiltro === 'combinados', fn (Builder $q) => $q->whereNotNull('combinado_con_display_id'));
+    }
+
+    /** El mes, día u hora elegido (de México), como rango en UTC. */
+    private function filtrarPorPeriodo(Builder $query, int $aniosAtras): Builder
+    {
+        [$anio, $mes, $dia, $hora] = array_pad(preg_split('/[- ]/', $this->periodoFiltro), 4, null);
+        $anio = (int) $anio - $aniosAtras;
+
+        // 29 de febrero de un año no bisiesto: no hay nada que mostrar.
+        if (! checkdate((int) $mes, (int) ($dia ?? 1), $anio)) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        $inicio = Carbon::create($anio, (int) $mes, (int) ($dia ?? 1), (int) ($hora ?? 0), 0, 0, SdpReport::ZONA_HORARIA);
+        $fin = match (true) {
+            $hora !== null => $inicio->copy()->endOfHour(),
+            $dia !== null => $inicio->copy()->endOfDay(),
+            default => $inicio->copy()->endOfMonth(),
+        };
+
+        return $query->whereBetween('created_time', [$inicio->utc(), $fin->utc()]);
     }
 
     /** Mismo criterio que el KPI "SLA vencido". */
@@ -775,7 +793,7 @@ class Ejecutivo extends Component
         $periodos = $porPeriodo->keys()->merge($anterior->keys())->unique()->sort()->values();
 
         // Un periodo que todavía no llega no es "cero tickets": se deja sin punto.
-        $ahora = substr(now()->format('Y-m-d H'), 0, $this->longitudSubstrPeriodo());
+        $ahora = substr(now(SdpReport::ZONA_HORARIA)->format('Y-m-d H'), 0, $this->longitudSubstrPeriodo());
         $actual = $periodos->map(fn (string $p) => $porPeriodo->get($p) ?? ($p > $ahora ? null : 0));
 
         [$nombreActual, $nombreAnterior] = $this->nombresComparativo();
@@ -844,7 +862,7 @@ class Ejecutivo extends Component
 
     /**
      * Tickets creados en las mismas fechas un año antes, con los mismos
-     * filtros de selección, contados en SQL (no hace falta cargar las filas).
+     * filtros de selección, leyendo solo la fecha de creación.
      * La llave es el periodo llevado al año actual, para alinear las series.
      *
      * @return Collection<string, int>
@@ -856,14 +874,15 @@ class Ejecutivo extends Component
         $inicio = $this->inicio()->subYearNoOverflow();
         $fin = $this->fin()->subYearNoOverflow();
 
-        // El SLA vencido no se puede contar en SQL: hay que cargar las filas.
+        // El SLA vencido depende de más columnas: hay que cargar las filas.
         $conteos = $this->estadoFiltro === 'vencidos'
             ? $this->cargarTickets($inicio, $fin, 1)->countBy(fn (TicketResumen $t) => $t->periodo($longitud))
             : $this->ticketsEnRango($inicio, $fin, 1)
                 ->toBase()
-                ->selectRaw("SUBSTR(created_time, 1, {$longitud}) as periodo, COUNT(*) as total")
-                ->groupBy('periodo')
-                ->pluck('total', 'periodo');
+                ->select('created_time')
+                ->cursor()
+                ->countBy(fn (object $fila) => substr(TicketResumen::horaLocal($fila->created_time), 0, $longitud))
+                ->collect();
 
         $alineados = [];
 
