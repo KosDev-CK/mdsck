@@ -950,8 +950,17 @@ class EbsRequisicionesTest extends TestCase
         Livewire::test(EbsRequisiciones::class)
             ->set('codigoFilter', 'ASIG-SI')
             ->assertViewHas('conteosPestana', ['por_gestionar' => 0, 'en_solicitud' => 1])
-            ->call('setPestana', 'en_solicitud')
-            ->assertSee('ASIG-SI');
+            // La búsqueda desde "Por gestionar" salta sola a donde está.
+            ->assertSet('pestana', 'en_solicitud')
+            ->assertSee('ASIG-SI')
+            // Y de regreso cuando lo buscado está en la otra.
+            ->set('codigoFilter', 'ASIG-NO')
+            ->assertSet('pestana', 'por_gestionar')
+            // Con resultados en las dos, o en ninguna, no se mueve.
+            ->set('codigoFilter', 'ASIG')
+            ->assertSet('pestana', 'por_gestionar')
+            ->set('codigoFilter', 'NO-EXISTE')
+            ->assertSet('pestana', 'por_gestionar');
     }
 
     public function test_a_requisition_with_pending_lines_stays_in_both_tabs(): void

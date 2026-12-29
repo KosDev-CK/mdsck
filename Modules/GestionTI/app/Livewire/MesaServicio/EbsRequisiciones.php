@@ -159,6 +159,23 @@ class EbsRequisiciones extends Component
         $this->resetPage();
     }
 
+    /**
+     * Al buscar, si la pestaña actual queda sin resultados y la otra sí tiene,
+     * salta a esa. Con resultados en las dos (o en ninguna) no se mueve.
+     */
+    public function updatedCodigoFilter(): void
+    {
+        if ($this->codigoFilter === '') {
+            return;
+        }
+
+        $otra = $this->pestana === 'en_solicitud' ? 'por_gestionar' : 'en_solicitud';
+
+        if (! $this->baseQuery($this->pestana)->exists() && $this->baseQuery($otra)->exists()) {
+            $this->setPestana($otra);
+        }
+    }
+
     public function setPestana(string $pestana): void
     {
         $this->pestana = in_array($pestana, self::PESTANAS, true) ? $pestana : 'por_gestionar';

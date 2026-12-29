@@ -111,7 +111,7 @@
             @endif
         </div>
 
-        <x-ui.table :headers="['', 'Código', 'Descripción', 'Estatus', 'Fecha', 'Fecha de autorización', 'Vinculada', 'Id solicitud prov.', 'Entrega', '']" :empty="$records->isEmpty()" empty-description="Corre gestionti:ebs-sincronizar-creadas para traer datos reales de EBS.">
+        <x-ui.table :headers="['', 'Código', 'Descripción', 'Estatus', 'Fecha', 'Fecha de autorización', 'Vinculada', 'Id solicitud prov.', 'Entrega', '']" :empty="$records->isEmpty()" :empty-description="$codigoFilter !== '' || $estatusFilter !== '' || $vinculacionFilter !== '' || $entregaFilter !== '' || $fechaDesde !== '' || $fechaHasta !== '' || $fechaAprobadaDesde !== '' || $fechaAprobadaHasta !== '' || $soloSeleccionables ? 'No hay resultados en esta pestaña con esa búsqueda o filtros.' : 'No hay requisiciones en esta pestaña.'">
             @foreach ($records as $record)
                 @php
                     $lineaAsignada = $record->solicitudSicBorrador
