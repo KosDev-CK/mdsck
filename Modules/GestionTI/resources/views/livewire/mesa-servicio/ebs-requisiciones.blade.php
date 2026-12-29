@@ -64,11 +64,6 @@
                     <option value="vinculada">Vinculadas</option>
                     <option value="no_vinculada">No vinculadas</option>
                 </x-ui.select>
-                <x-ui.select name="asignacionFilter" wire:model.live="asignacionFilter">
-                    <option value="">Asignación a Solicitud de Compra (todas)</option>
-                    <option value="asignada">Con solicitud asignada</option>
-                    <option value="sin_asignar">Sin asignar</option>
-                </x-ui.select>
                 <x-ui.select name="entregaFilter" wire:model.live="entregaFilter">
                     <option value="">Entrega de equipos (todas)</option>
                     <option value="con_entrega">Con equipos entregados</option>
@@ -85,8 +80,20 @@
                 </label>
             </div>
 
-            <x-ui.button type="button" variant="secondary" @click="filtrosOpen = false" class="mt-6 w-full">Ocultar filtros</x-ui.button>
+            <x-ui.button type="button" variant="secondary" wire:click="limpiarFiltros" class="mt-6 w-full">
+                <x-heroicon-o-arrow-path class="h-4 w-4" />
+                Limpiar filtros
+            </x-ui.button>
+            <x-ui.button type="button" variant="secondary" @click="filtrosOpen = false" class="mt-2 w-full">Ocultar filtros</x-ui.button>
         </aside>
+    </div>
+
+    <div class="mb-3 flex flex-wrap items-center gap-2">
+        @foreach (['por_gestionar' => 'Por gestionar', 'en_solicitud' => 'En solicitud a proveedor'] as $clave => $etiqueta)
+            <x-ui.button type="button" :variant="$pestana === $clave ? 'primary' : 'secondary'" wire:click="setPestana('{{ $clave }}')">
+                {{ $etiqueta }} ({{ $conteosPestana[$clave] }})
+            </x-ui.button>
+        @endforeach
     </div>
 
     <x-ui.card padding="p-5">

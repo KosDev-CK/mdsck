@@ -37,14 +37,17 @@ class EbsRequisiciones extends Component
     #[Url(as: 'vinculacion')]
     public string $vinculacionFilter = '';
 
+    /** Pestañas de la pantalla. */
+    public const PESTANAS = ['por_gestionar', 'en_solicitud'];
+
     /**
-     * '' | 'asignada' | 'sin_asignar' — a diferencia de `vinculacionFilter`
-     * (que mira si hay SIC local), este filtra por si la requisición ya
-     * quedó recogida por una Solicitud a Proveedor, por CUALQUIERA de los 2
-     * caminos (SIC local -> línea, o EBS directo -> línea).
+     * 'por_gestionar' | 'en_solicitud' — las requisiciones ya recogidas por
+     * una Solicitud a Proveedor (por CUALQUIERA de los 2 caminos) viven en su
+     * propia pestaña. Una con ALGUNAS líneas recogidas y otras todavía
+     * disponibles aparece en las dos, para no perder de vista lo que falta.
      */
-    #[Url(as: 'asignacion')]
-    public string $asignacionFilter = '';
+    #[Url(as: 'pestana')]
+    public string $pestana = 'por_gestionar';
 
     /**
      * '' | 'con_entrega' | 'sin_entrega' — si ya se entregó (asignó a un
@@ -156,8 +159,19 @@ class EbsRequisiciones extends Component
         $this->resetPage();
     }
 
-    public function updatingAsignacionFilter(): void
+    public function setPestana(string $pestana): void
     {
+        $this->pestana = in_array($pestana, self::PESTANAS, true) ? $pestana : 'por_gestionar';
+        $this->resetPage();
+    }
+
+    /** Quita el buscador y todos los filtros (la pestaña se conserva). */
+    public function limpiarFiltros(): void
+    {
+        $this->reset([
+            'codigoFilter', 'estatusFilter', 'vinculacionFilter', 'entregaFilter',
+            'fechaDesde', 'fechaHasta', 'fechaAprobadaDesde', 'fechaAprobadaHasta', 'soloSeleccionables',
+        ]);
         $this->resetPage();
     }
 
@@ -423,9 +437,29 @@ class EbsRequisiciones extends Component
      * paginación) — mismos `when()` en ambos para no duplicar la cadena de
      * filtros.
      */
-    private function baseQuery()
+    private function baseQuery(?string $pestana = null)
     {
+        $pestana ??= $this->pestana;
+
         return EbsRequisition::query()
+            ->when($pestana === 'en_solicitud', fn ($q) => $q->where(function ($q2) {
+                $q2->whereHas('solicitudSicBorrador.solicitudProveedorLineas')
+                    ->orWhereHas('solicitudProveedorLineas');
+            }))
+            ->when($pestana !== 'en_solicitud', function ($q) {
+                // Sin ninguna línea pedida, o con líneas todavía disponibles.
+                $conPendientes = $this->ebsDirectoElegibleIds();
+
+                $q->where(function ($q2) use ($conPendientes) {
+                    $q2->where(function ($q3) {
+                        $q3->whereDoesntHave('solicitudProveedorLineas')
+                            ->where(function ($q4) {
+                                $q4->whereDoesntHave('solicitudSicBorrador')
+                                    ->orWhereHas('solicitudSicBorrador', fn ($q5) => $q5->whereDoesntHave('solicitudProveedorLineas'));
+                            });
+                    })->orWhereIn('id', $conPendientes);
+                });
+            })
             ->with([
                 'solicitudSicBorrador.ticket',
                 'solicitudSicBorrador.solicitudProveedorLineas.solicitud',
@@ -435,17 +469,6 @@ class EbsRequisiciones extends Component
             ->when($this->estatusFilter !== '', fn ($q) => $q->where('status', $this->estatusFilter))
             ->when($this->vinculacionFilter === 'vinculada', fn ($q) => $q->whereHas('solicitudSicBorrador'))
             ->when($this->vinculacionFilter === 'no_vinculada', fn ($q) => $q->whereDoesntHave('solicitudSicBorrador'))
-            ->when($this->asignacionFilter === 'asignada', fn ($q) => $q->where(function ($q2) {
-                $q2->whereHas('solicitudSicBorrador.solicitudProveedorLineas')
-                    ->orWhereHas('solicitudProveedorLineas');
-            }))
-            ->when($this->asignacionFilter === 'sin_asignar', fn ($q) => $q->where(function ($q2) {
-                $q2->whereDoesntHave('solicitudProveedorLineas')
-                    ->where(function ($q3) {
-                        $q3->whereDoesntHave('solicitudSicBorrador')
-                            ->orWhereHas('solicitudSicBorrador', fn ($q4) => $q4->whereDoesntHave('solicitudProveedorLineas'));
-                    });
-            }))
             ->when($this->entregaFilter === 'con_entrega', fn ($q) => $q->where(function ($q2) {
                 $q2->whereHas('asignaciones')
                     ->orWhereHas('solicitudSicBorrador.assetAssignments');
@@ -653,6 +676,11 @@ class EbsRequisiciones extends Component
 
         return view('gestionti::livewire.mesa-servicio.ebs-requisiciones', [
             'records' => $records,
+            // Con el buscador y filtros aplicados: dice en qué pestaña está lo buscado.
+            'conteosPestana' => [
+                'por_gestionar' => $this->baseQuery('por_gestionar')->count(),
+                'en_solicitud' => $this->baseQuery('en_solicitud')->count(),
+            ],
             'solicitudProveedorDetalle' => $solicitudProveedorDetalle,
             'lineasSolicitudProveedor' => $this->lineasDelDetalle($solicitudProveedorDetalle),
             'elegibleSicIds' => $elegibleSicIds,

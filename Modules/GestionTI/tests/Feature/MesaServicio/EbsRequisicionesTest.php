@@ -563,7 +563,7 @@ class EbsRequisicionesTest extends TestCase
             'cantidad_solicitada' => 1,
         ]);
 
-        Livewire::test(EbsRequisiciones::class)
+        Livewire::test(EbsRequisiciones::class)->call('setPestana', 'en_solicitud')
             ->assertSee('SP-ASIGNADA-001')
             ->call('openSolicitudProveedor', $solicitudProveedor->id)
             ->assertSet('showSolicitudProveedorModal', true)
@@ -909,14 +909,14 @@ class EbsRequisicionesTest extends TestCase
             'cantidad_solicitada' => 1,
         ]);
 
-        Livewire::test(EbsRequisiciones::class)
+        Livewire::test(EbsRequisiciones::class)->call('setPestana', 'en_solicitud')
             ->assertSee('DIRECTO-ASIGNADO')
             ->assertSee('SP-DIRECTO-001')
             ->assertSee('No vinculada');
     }
 
-    /** Filtro nuevo "Asignación a Solicitud de Compra". */
-    public function test_asignacion_filter_narrows_the_list(): void
+    /** Las requisiciones ya pedidas a un proveedor viven en su propia pestaña. */
+    public function test_requisitions_in_a_solicitud_proveedor_move_to_their_own_tab(): void
     {
         $this->actingAs($this->actingUser());
         $c = $this->baseCatalogos();
@@ -940,14 +940,70 @@ class EbsRequisicionesTest extends TestCase
         EbsRequisition::create(['requisition_header_id' => 91, 'code' => 'ASIG-NO']);
 
         Livewire::test(EbsRequisiciones::class)
-            ->set('asignacionFilter', 'asignada')
+            ->assertSee('ASIG-NO')
+            ->assertDontSee('ASIG-SI')
+            ->call('setPestana', 'en_solicitud')
             ->assertSee('ASIG-SI')
             ->assertDontSee('ASIG-NO');
 
+        // El buscador aplica a las dos pestañas y el conteo dice dónde está.
         Livewire::test(EbsRequisiciones::class)
-            ->set('asignacionFilter', 'sin_asignar')
-            ->assertSee('ASIG-NO')
-            ->assertDontSee('ASIG-SI');
+            ->set('codigoFilter', 'ASIG-SI')
+            ->assertViewHas('conteosPestana', ['por_gestionar' => 0, 'en_solicitud' => 1])
+            ->call('setPestana', 'en_solicitud')
+            ->assertSee('ASIG-SI');
+    }
+
+    public function test_a_requisition_with_pending_lines_stays_in_both_tabs(): void
+    {
+        $this->actingAs($this->actingUser());
+        $ebs = $this->crearEbsDirectoElegible('PARCIAL-1', 7601);
+        $primera = $ebs->lines()->first();
+        $ebs->lines()->create([
+            'requisition_line_id' => $primera->requisition_line_id + 1,
+            'line_number' => 2,
+            'item_id' => $primera->item_id,
+            'quantity' => 1,
+        ]);
+
+        $proveedor = Proveedor::create(['razon_social' => 'Proveedor Parcial', 'nombre_comercial' => 'Proveedor Parcial']);
+        $solicitud = SolicitudProveedor::create([
+            'folio' => 'SP-PARCIAL-001', 'vendor_id' => $proveedor->id,
+            'fecha_solicitud' => '2026-12-29', 'tipo_solicitud' => 'regular',
+        ]);
+        $solicitud->lineas()->create([
+            'ebs_requisition_id' => $ebs->id,
+            'ebs_requisition_line_id' => $primera->requisition_line_id,
+            'cantidad_solicitada' => 1,
+        ]);
+
+        Livewire::test(EbsRequisiciones::class)
+            ->assertViewHas('conteosPestana', ['por_gestionar' => 1, 'en_solicitud' => 1])
+            ->assertSee('PARCIAL-1')
+            ->call('setPestana', 'en_solicitud')
+            ->assertSee('PARCIAL-1');
+    }
+
+    public function test_limpiar_filtros_resets_the_search_and_filters_but_keeps_the_tab(): void
+    {
+        $this->actingAs($this->actingUser());
+
+        Livewire::test(EbsRequisiciones::class)
+            ->call('setPestana', 'en_solicitud')
+            ->set('codigoFilter', 'algo')
+            ->set('estatusFilter', 'APPROVED')
+            ->set('vinculacionFilter', 'vinculada')
+            ->set('entregaFilter', 'con_entrega')
+            ->set('fechaDesde', '2026-01-01')
+            ->set('soloSeleccionables', true)
+            ->call('limpiarFiltros')
+            ->assertSet('codigoFilter', '')
+            ->assertSet('estatusFilter', '')
+            ->assertSet('vinculacionFilter', '')
+            ->assertSet('entregaFilter', '')
+            ->assertSet('fechaDesde', '')
+            ->assertSet('soloSeleccionables', false)
+            ->assertSet('pestana', 'en_solicitud');
     }
 
     public function test_screen_is_seeded_and_visible_to_administrador(): void

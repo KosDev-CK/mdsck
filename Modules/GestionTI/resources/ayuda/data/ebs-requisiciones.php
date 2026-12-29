@@ -72,7 +72,7 @@ return [
         [
             'titulo' => 'Filtros y columnas',
             'campos' => [
-                ['nombre' => 'Botón "Filtros"', 'explicacion' => 'Abre un panel lateral con los filtros: estatus, vinculación, asignación, entrega, "Solo SICs autorizadas y seleccionables" y los rangos de fechas. Se cierra con "Ocultar filtros". El buscador de SICs no está dentro del panel: está a la vista, junto a este botón.'],
+                ['nombre' => 'Botón "Filtros"', 'explicacion' => 'Abre un panel lateral con los filtros: estatus, vinculación, entrega, "Solo SICs autorizadas y seleccionables" y los rangos de fechas. "Limpiar filtros" quita de una vez el buscador y todos los filtros (la pestaña en la que estás se conserva). Se cierra con "Ocultar filtros". El buscador de SICs no está dentro del panel: está a la vista, junto a este botón.'],
                 ['nombre' => 'Código', 'explicacion' => 'El folio de la requisición tal como existe en Oracle EBS (por ejemplo "6489").'],
                 ['nombre' => 'Descripción', 'explicacion' => 'Descripción de la requisición tal como se capturó en EBS.'],
                 ['nombre' => 'Estatus', 'explicacion' => 'El estatus real que reporta EBS (por ejemplo IN PROCESS, APPROVED, REJECTED, INCOMPLETE). No es editable; cambia cuando la sincronización trae un valor nuevo.'],
@@ -83,11 +83,11 @@ return [
                 ['nombre' => 'Buscador de SICs (junto al botón "Filtros")', 'explicacion' => 'Busca por coincidencia parcial en folio, descripción, quién creó, quién autorizó y el contenido de sus notas.'],
                 ['nombre' => 'Filtro de estatus', 'explicacion' => 'Muestra solo los estatus que existen hoy en la réplica local.'],
                 ['nombre' => 'Filtro de vinculación', 'explicacion' => 'Solo las ya vinculadas a una SIC local o solo las que no (no mira si ya se usaron en una solicitud de compra).'],
-                ['nombre' => 'Filtro "Asignación a Solicitud de compra"', 'explicacion' => 'Solo las requisiciones ya recogidas por alguna Solicitud a Proveedores, o solo las que no.'],
+                ['nombre' => 'Pestañas "Por gestionar" y "En solicitud a proveedor"', 'explicacion' => 'Las requisiciones ya recogidas por una Solicitud a Proveedores pasan a la pestaña "En solicitud a proveedor". Una requisición con varias líneas de las que solo algunas se pidieron aparece en las dos, hasta que no le quede nada disponible. El número junto a cada pestaña cuenta los resultados con el buscador y los filtros aplicados, así que al buscar una SIC sabes en cuál está.'],
                 ['nombre' => 'Filtro "Solo SICs autorizadas y seleccionables"', 'explicacion' => 'Acota a las filas que tienen checkbox de selección disponible.'],
                 ['nombre' => 'Desde / Hasta y Autorizada desde / hasta', 'explicacion' => 'Rangos de fechas de creación y de autorización (aprobación o rechazo) en EBS.'],
                 ['nombre' => 'Detalle (clic en código o descripción)', 'explicacion' => 'Ventana de solo lectura con fechas, quién creó y quién autorizó, la SIC vinculada, las líneas (artículo, cantidad, precio, y si fueron atendidas con su motivo) y las notas tal como las trajo EBS. "Copiar notas" las pasa al portapapeles.'],
-                ['nombre' => 'Descargar Excel', 'explicacion' => 'Genera un .xlsx con el listado completo (sin paginar) respetando búsqueda, estatus, vinculación y fechas; no considera el filtro de asignación ni "Solo seleccionables".'],
+                ['nombre' => 'Descargar Excel', 'explicacion' => 'Genera un .xlsx con el listado completo (sin paginar) respetando búsqueda, estatus, vinculación y fechas; no distingue pestañas ni considera "Solo seleccionables".'],
             ],
         ],
     ],
