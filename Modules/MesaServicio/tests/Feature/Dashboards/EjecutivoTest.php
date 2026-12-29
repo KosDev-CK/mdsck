@@ -561,4 +561,46 @@ class EjecutivoTest extends TestCase
         $this->assertSame([1, 0, 1], $series[0]['data']);
         $this->assertSame([2, 1, 0], array_column($series[1]['data'], 'value'));
     }
+
+    public function test_clicking_elements_filters_the_whole_summary_tab(): void
+    {
+        $this->travelTo('2026-03-20 12:00:00');
+        SdpSlaDefinition::create(['nombre' => 'General', 'tiempo_resolucion_minutos' => 60, 'activo' => true]);
+        $completado = $this->estado(SdpTicketStatus::TIPO_COMPLETADO);
+
+        SdpTicket::create(['sdp_id' => 'a', 'asunto' => 'A', 'created_time' => '2026-01-10 09:00:00', 'resolved_time' => '2026-01-10 09:30:00', 'nivel' => '1. Mesa', 'categoria' => 'Oracle', 'sdp_ticket_status_id' => $completado->id]);
+        SdpTicket::create(['sdp_id' => 'b', 'asunto' => 'B', 'created_time' => '2026-03-05 09:00:00', 'resolved_time' => '2026-03-06 09:00:00', 'categoria' => 'Software']);
+        SdpTicket::create(['sdp_id' => 'c', 'asunto' => 'C', 'created_time' => '2025-03-07 09:00:00', 'resolved_time' => '2025-03-09 09:00:00']);
+
+        $this->actingAs($this->actingUser());
+
+        $componente = Livewire::test(Ejecutivo::class)
+            ->assertViewHas('totalTickets', 2)
+            ->call('seleccionarPeriodo', '2026-03')
+            ->assertViewHas('totalTickets', 1);
+
+        // El mismo mes del año anterior.
+        $this->assertSame([1], array_column($componente->viewData('tendenciaOption')['series'][1]['data'], 'value'));
+
+        $componente->call('seleccionarPeriodo', '2026-03')
+            ->assertViewHas('totalTickets', 2)
+            ->call('seleccionarEstado', 'completados')
+            ->assertViewHas('totalTickets', 1)
+            ->call('seleccionarEstado', 'vencidos')
+            ->assertViewHas('totalTickets', 1)
+            ->assertViewHas('ticketsSlaVencidos', 1)
+            ->call('limpiarFiltrosSeleccion')
+            ->call('seleccionarNivel', 'Sin nivel')
+            ->assertViewHas('totalTickets', 1)
+            ->call('seleccionarNivel', '1. Mesa')
+            ->assertViewHas('completados', 1)
+            ->call('limpiarFiltrosSeleccion')
+            ->call('seleccionarCelda', 'Oracle', '2026-01')
+            ->assertSet('periodoFiltro', '2026-01')
+            ->assertViewHas('totalTickets', 1)
+            ->call('seleccionarCelda', 'Oracle', '2026-01')
+            ->assertViewHas('totalTickets', 2)
+            ->call('seleccionarPeriodo', '%')
+            ->assertSet('periodoFiltro', null);
+    }
 }

@@ -136,6 +136,9 @@
             :value="number_format($totalTickets)"
             color="primary"
             :hint="$periodoFiltroTexto"
+            wire:click="limpiarFiltrosSeleccion"
+            title="Quitar los filtros de clic"
+            class="cursor-pointer transition hover:ring-2 hover:ring-primary/40"
         >
             @if ($tendenciaTotalTickets !== null)
                 <x-ui.badge color="indigo">
@@ -150,6 +153,8 @@
             :value="number_format($completados)"
             color="success"
             :hint="$totalTickets > 0 ? number_format($completados / $totalTickets * 100, 1).'% tasa de cierre' : 'Sin datos'"
+            wire:click="seleccionarEstado('completados')"
+            class="cursor-pointer transition hover:ring-2 hover:ring-success/40 {{ $estadoFiltro === 'completados' ? 'ring-2 ring-success/60' : '' }}"
         >
             @if ($totalTickets > 0)
                 @php $tasaCierre = $completados / $totalTickets * 100; @endphp
@@ -166,6 +171,8 @@
             :value="number_format($ticketsSlaVencidos)"
             color="danger"
             :hint="$totalTickets > 0 ? number_format($ticketsSlaVencidos / $totalTickets * 100, 1).'% del total' : 'Sin datos'"
+            wire:click="seleccionarEstado('vencidos')"
+            class="cursor-pointer transition hover:ring-2 hover:ring-danger/40 {{ $estadoFiltro === 'vencidos' ? 'ring-2 ring-danger/60' : '' }}"
         >
             @if ($pctSlaCumplido !== null)
                 <x-ui.badge :color="$pctSlaCumplido >= $metaSlaPct ? 'emerald' : 'red'">
@@ -232,6 +239,8 @@
             :value="number_format($combinados)"
             color="warning"
             hint="Fusionados a otro folio en SDP"
+            wire:click="seleccionarEstado('combinados')"
+            class="cursor-pointer transition hover:ring-2 hover:ring-warning/40 {{ $estadoFiltro === 'combinados' ? 'ring-2 ring-warning/60' : '' }}"
         />
     </div>
 
@@ -267,7 +276,10 @@
                 wire:ignore
                 x-data="{
                     chart: null,
-                    async init() { this.chart = await window.initChart(this.$el, @js($tendenciaOption)); },
+                    async init() {
+                        this.chart = await window.initChart(this.$el, @js($tendenciaOption));
+                        this.chart.onClick((params) => $wire.seleccionarPeriodo(@js($tendenciaOption['periodos'])[params.dataIndex]));
+                    },
                     destroy() { this.chart?.dispose(); },
                 }"
                 class="h-72"
@@ -339,7 +351,10 @@
                 wire:ignore
                 x-data="{
                     chart: null,
-                    async init() { this.chart = await window.initChart(this.$el, @js($slaPorMesOption)); },
+                    async init() {
+                        this.chart = await window.initChart(this.$el, @js($slaPorMesOption));
+                        this.chart.onClick((params) => $wire.seleccionarPeriodo(@js($slaPorMesOption['periodos'])[params.dataIndex]));
+                    },
                     destroy() { this.chart?.dispose(); },
                 }"
                 class="h-56"
@@ -419,7 +434,7 @@
 
             <x-ui.table :headers="['Nivel', 'Tickets', 'Proporción', '%']" :empty="$nivelDistribucion->isEmpty()" empty-title="Sin tickets en el rango seleccionado">
                 @foreach ($nivelDistribucion as $fila)
-                    <tr wire:key="nivel-{{ $loop->index }}" class="border-b border-gray-50 dark:border-gray-800">
+                    <tr wire:key="nivel-{{ $loop->index }}" wire:click="seleccionarNivel(@js($fila['etiqueta']))" class="cursor-pointer border-b border-gray-50 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-800/50">
                         <td class="py-2 font-medium text-gray-900 dark:text-gray-100">{{ $fila['etiqueta'] }}</td>
                         <td class="py-2 text-gray-500 dark:text-gray-400">{{ $fila['total'] }}</td>
                         <td class="py-2">
@@ -480,7 +495,7 @@
                     @foreach ($heatmap['filas'] as $fila)
                         @php $tonos = $tonosPorIndice[$fila['colorIndex']]; @endphp
                         <tr wire:key="heatmap-{{ $loop->index }}" class="border-b border-gray-50 dark:border-gray-800">
-                            <td class="py-2 pr-3 font-medium text-gray-900 dark:text-gray-100 whitespace-nowrap">{{ $fila['etiqueta'] }}</td>
+                            <td class="py-2 pr-3 font-medium text-gray-900 dark:text-gray-100 whitespace-nowrap cursor-pointer" wire:click="seleccionarCategoria(@js($fila['etiqueta']))">{{ $fila['etiqueta'] }}</td>
                             @foreach ($fila['valores'] as $valor)
                                 @php
                                     $intensidad = $fila['max'] > 0 ? $valor / $fila['max'] : 0;
@@ -492,7 +507,7 @@
                                         default => [$tonos[3], 'text-gray-700 dark:text-gray-300'],
                                     };
                                 @endphp
-                                <td class="p-1 text-center text-sm">
+                                <td class="cursor-pointer p-1 text-center text-sm" wire:click="seleccionarCelda(@js($fila['etiqueta']), @js($heatmap['periodos'][$loop->index]))">
                                     <div class="rounded-md px-2 py-1.5 {{ $fondo }} {{ $texto }}">{{ $valor }}</div>
                                 </td>
                             @endforeach
@@ -574,7 +589,8 @@
                 @endphp
                 <tr
                     wire:key="resumen-mes-{{ $loop->index }}"
-                    class="border-b border-gray-50 dark:border-gray-800 {{ $fila['esTotal'] ? 'bg-primary/5 dark:bg-primary/10' : '' }}"
+                    @if (! $fila['esTotal']) wire:click="seleccionarPeriodo(@js($fila['periodo']))" @endif
+                    class="border-b border-gray-50 dark:border-gray-800 {{ $fila['esTotal'] ? 'bg-primary/5 dark:bg-primary/10' : 'cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800/50' }}"
                 >
                     <td class="py-2 {{ $negrita }} text-gray-900 dark:text-gray-100">{{ $fila['etiqueta'] }}</td>
                     <td class="py-2 {{ $negrita }} {{ $fila['esTotal'] ? 'text-primary' : 'text-gray-700 dark:text-gray-300' }}">{{ number_format($fila['total']) }}</td>

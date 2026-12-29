@@ -120,6 +120,20 @@ class Ejecutivo extends Component
 
     public ?string $tipoSolicitudFiltro = null;
 
+    /** Prefijo de `created_time` del mes, día u hora elegido: 'Y-m', 'Y-m-d' o 'Y-m-d H'. */
+    public ?string $periodoFiltro = null;
+
+    public ?string $nivelFiltro = null;
+
+    /** Una llave de {@see self::ESTADOS_FILTRABLES}. */
+    public ?string $estadoFiltro = null;
+
+    private const ESTADOS_FILTRABLES = [
+        'completados' => 'Completados',
+        'vencidos' => 'SLA vencido',
+        'combinados' => 'Combinados',
+    ];
+
     /**
      * Cache en memoria (una sola vez por request, no persiste entre
      * requests — es una propiedad privada, Livewire solo hidrata las
@@ -189,6 +203,9 @@ class Ejecutivo extends Component
             $this->categoriaFiltro ?? '',
             $this->departamentoFiltro ?? '',
             $this->tipoSolicitudFiltro ?? '',
+            $this->periodoFiltro ?? '',
+            $this->nivelFiltro ?? '',
+            $this->estadoFiltro ?? '',
         ]);
     }
 
@@ -289,7 +306,7 @@ class Ejecutivo extends Component
      * `null` en la propiedad correspondiente significa "sin filtro activo
      * en esa dimensión" y no toca la query.
      */
-    private function ticketsEnRango(?Carbon $inicio = null, ?Carbon $fin = null): Builder
+    private function ticketsEnRango(?Carbon $inicio = null, ?Carbon $fin = null, int $aniosAtras = 0): Builder
     {
         return SdpTicket::query()
             ->whereBetween('created_time', [$inicio ?? $this->inicio(), $fin ?? $this->fin()])
@@ -308,7 +325,39 @@ class Ejecutivo extends Component
             ->when(
                 $this->tipoSolicitudFiltro !== null,
                 fn (Builder $q) => $q->where('tipo_solicitud', $this->tipoSolicitudFiltro)
-            );
+            )
+            ->when(
+                $this->periodoFiltro !== null,
+                fn (Builder $q) => $q->where(
+                    'created_time',
+                    'like',
+                    ((int) substr($this->periodoFiltro, 0, 4) - $aniosAtras).substr($this->periodoFiltro, 4).'%'
+                )
+            )
+            ->when(
+                $this->nivelFiltro !== null,
+                fn (Builder $q) => $this->nivelFiltro === self::SIN_DATO
+                    ? $q->where(fn (Builder $sinNivel) => $sinNivel->whereNull('nivel')->orWhere('nivel', ''))
+                    : $q->where('nivel', $this->nivelFiltro)
+            )
+            ->when(
+                $this->estadoFiltro === 'completados',
+                fn (Builder $q) => $q->whereIn('sdp_ticket_status_id', SdpTicketStatus::where('tipo', SdpTicketStatus::TIPO_COMPLETADO)->select('id'))
+            )
+            // 'vencidos' depende del cálculo de SLA y se filtra en cargarTickets().
+            ->when($this->estadoFiltro === 'combinados', fn (Builder $q) => $q->whereNotNull('combinado_con_display_id'));
+    }
+
+    /** Mismo criterio que el KPI "SLA vencido". */
+    private function esSlaVencido(TicketResumen $ticket): bool
+    {
+        if ($ticket->combinado_con_display_id !== null) {
+            return false;
+        }
+
+        $evaluacion = $this->evaluarSlaTicket($ticket);
+
+        return $evaluacion['aplica'] && $evaluacion['evaluableResolucion'] && ! $evaluacion['cumplidaResolucion'];
     }
 
     private function etiquetaPeriodo(string $periodo, string $formato = 'M Y'): string
@@ -732,6 +781,8 @@ class Ejecutivo extends Component
         [$nombreActual, $nombreAnterior] = $this->nombresComparativo();
 
         $option = [
+            // ECharts ignora esta llave; la vista la usa para saber qué periodo se clickeó.
+            'periodos' => $periodos->all(),
             'tooltip' => ['trigger' => 'axis'],
             'xAxis' => [
                 'type' => 'category',
@@ -802,11 +853,17 @@ class Ejecutivo extends Component
     {
         $longitud = $this->longitudSubstrPeriodo();
 
-        $conteos = $this->ticketsEnRango($this->inicio()->subYearNoOverflow(), $this->fin()->subYearNoOverflow())
-            ->toBase()
-            ->selectRaw("SUBSTR(created_time, 1, {$longitud}) as periodo, COUNT(*) as total")
-            ->groupBy('periodo')
-            ->pluck('total', 'periodo');
+        $inicio = $this->inicio()->subYearNoOverflow();
+        $fin = $this->fin()->subYearNoOverflow();
+
+        // El SLA vencido no se puede contar en SQL: hay que cargar las filas.
+        $conteos = $this->estadoFiltro === 'vencidos'
+            ? $this->cargarTickets($inicio, $fin, 1)->countBy(fn (TicketResumen $t) => $t->periodo($longitud))
+            : $this->ticketsEnRango($inicio, $fin, 1)
+                ->toBase()
+                ->selectRaw("SUBSTR(created_time, 1, {$longitud}) as periodo, COUNT(*) as total")
+                ->groupBy('periodo')
+                ->pluck('total', 'periodo');
 
         $alineados = [];
 
@@ -953,6 +1010,7 @@ class Ejecutivo extends Component
             $pct = $this->calcularCumplimiento($grupo)['resolucion']['pct'] ?? 0.0;
 
             return [
+                'periodo' => $periodo,
                 'etiqueta' => $this->etiquetaGranular($periodo),
                 'pct' => $pct,
                 'color' => match (true) {
@@ -964,6 +1022,7 @@ class Ejecutivo extends Component
         })->values()->reverse()->values(); // reverse: Enero queda arriba en el eje Y categórico.
 
         return [
+            'periodos' => $filas->pluck('periodo')->all(),
             // `tooltip.valueFormatter` (a diferencia de `tooltip.formatter`)
             // espera una FUNCIÓN JS de verdad, nunca una plantilla de texto
             // — con un string ahí, ECharts intenta invocarlo como función en
@@ -1204,6 +1263,7 @@ class Ejecutivo extends Component
         $matriz = $matriz->values()->map(fn (array $fila, int $indice) => [...$fila, 'colorIndex' => $indice % $numColoresHeatmap]);
 
         return [
+            'periodos' => $periodos->all(),
             'meses' => $periodos->map(fn ($p) => $this->etiquetaGranular($p))->all(),
             'filas' => $matriz->all(),
         ];
@@ -1382,9 +1442,9 @@ class Ejecutivo extends Component
             $porMesSla->get($periodo, collect()),
             $this->etiquetaGranular($periodo, completo: true),
             false
-        ))->values();
+        ) + ['periodo' => $periodo])->values();
 
-        $filas->push($construirFila($ticketsTotal, $ticketsSla, 'Total', true));
+        $filas->push($construirFila($ticketsTotal, $ticketsSla, 'Total', true) + ['periodo' => null]);
 
         return $filas;
     }
@@ -1464,12 +1524,73 @@ class Ejecutivo extends Component
         $this->tipoSolicitudFiltro = $this->tipoSolicitudFiltro === $valor ? null : $valor;
     }
 
-    /** Limpia los 3 filtros de cross-filtering sin tocar el periodo (`$desde`/`$hasta`). */
+    /** Clic en un mes, día u hora (gráficas y tabla de resumen). */
+    public function seleccionarPeriodo(string $periodo): void
+    {
+        if (! preg_match('/^\d{4}-\d{2}(-\d{2}( \d{2})?)?$/', $periodo)) {
+            return;
+        }
+
+        $this->periodoFiltro = $this->periodoFiltro === $periodo ? null : $periodo;
+    }
+
+    public function seleccionarNivel(string $valor): void
+    {
+        $real = $valor === 'Sin nivel' ? self::SIN_DATO : $valor;
+
+        $this->nivelFiltro = $this->nivelFiltro === $real ? null : $real;
+    }
+
+    public function seleccionarEstado(string $estado): void
+    {
+        if (! isset(self::ESTADOS_FILTRABLES[$estado])) {
+            return;
+        }
+
+        $this->estadoFiltro = $this->estadoFiltro === $estado ? null : $estado;
+    }
+
+    /** Clic en una celda de la matriz: categoría y periodo a la vez. */
+    public function seleccionarCelda(string $categoria, string $periodo): void
+    {
+        if ($categoria === 'Otras') {
+            $this->seleccionarPeriodo($periodo);
+
+            return;
+        }
+
+        $real = $categoria === 'Sin categoría' ? self::SIN_DATO : $categoria;
+
+        if ($this->categoriaFiltro === $real && $this->periodoFiltro === $periodo) {
+            $this->categoriaFiltro = null;
+            $this->periodoFiltro = null;
+
+            return;
+        }
+
+        $this->categoriaFiltro = $real;
+        $this->periodoFiltro = null;
+        $this->seleccionarPeriodo($periodo);
+    }
+
+    private function etiquetaPeriodoFiltro(string $periodo): string
+    {
+        return match (strlen($periodo)) {
+            7 => 'Mes: '.ucfirst(Carbon::createFromFormat('Y-m-d', $periodo.'-01')->translatedFormat('F Y')),
+            10 => 'Día: '.Carbon::createFromFormat('Y-m-d', $periodo)->translatedFormat('j \d\e F \d\e Y'),
+            default => 'Hora: '.substr($periodo, 11).':00',
+        };
+    }
+
+    /** Limpia los filtros de cross-filtering sin tocar el periodo (`$desde`/`$hasta`). */
     public function limpiarFiltrosSeleccion(): void
     {
         $this->categoriaFiltro = null;
         $this->departamentoFiltro = null;
         $this->tipoSolicitudFiltro = null;
+        $this->periodoFiltro = null;
+        $this->nivelFiltro = null;
+        $this->estadoFiltro = null;
     }
 
     /**
@@ -1500,6 +1621,19 @@ class Ejecutivo extends Component
             $filtros[] = ['etiqueta' => "Tipo: {$this->tipoSolicitudFiltro}", 'metodo' => 'seleccionarTipoSolicitud', 'valor' => $this->tipoSolicitudFiltro];
         }
 
+        if ($this->periodoFiltro !== null) {
+            $filtros[] = ['etiqueta' => $this->etiquetaPeriodoFiltro($this->periodoFiltro), 'metodo' => 'seleccionarPeriodo', 'valor' => $this->periodoFiltro];
+        }
+
+        if ($this->nivelFiltro !== null) {
+            $valor = $this->nivelFiltro === self::SIN_DATO ? 'Sin nivel' : $this->nivelFiltro;
+            $filtros[] = ['etiqueta' => "Nivel: {$valor}", 'metodo' => 'seleccionarNivel', 'valor' => $valor];
+        }
+
+        if ($this->estadoFiltro !== null) {
+            $filtros[] = ['etiqueta' => self::ESTADOS_FILTRABLES[$this->estadoFiltro], 'metodo' => 'seleccionarEstado', 'valor' => $this->estadoFiltro];
+        }
+
         return $filtros;
     }
 
@@ -1520,14 +1654,18 @@ class Ejecutivo extends Component
      *
      * @return Collection<int, TicketResumen>
      */
-    private function cargarTickets(): Collection
+    private function cargarTickets(?Carbon $inicio = null, ?Carbon $fin = null, int $aniosAtras = 0): Collection
     {
         $tiposPorEstado = SdpTicketStatus::pluck('tipo', 'id')->all();
         $textos = [];
         $tickets = [];
 
-        foreach ($this->ticketsEnRango()->toBase()->select(self::COLUMNAS_TICKET_EJECUTIVO)->cursor() as $fila) {
-            $tickets[] = TicketResumen::desdeFila($fila, $tiposPorEstado, $textos);
+        foreach ($this->ticketsEnRango($inicio, $fin, $aniosAtras)->toBase()->select(self::COLUMNAS_TICKET_EJECUTIVO)->cursor() as $fila) {
+            $ticket = TicketResumen::desdeFila($fila, $tiposPorEstado, $textos);
+
+            if ($this->estadoFiltro !== 'vencidos' || $this->esSlaVencido($ticket)) {
+                $tickets[] = $ticket;
+            }
         }
 
         return collect($tickets);
