@@ -228,7 +228,8 @@ class EbsRequisicionesTest extends TestCase
         $this->asignarEquipoAEbs($entregada, 'KOS-ENT-000004');
 
         // Sin el permiso de Asignación de Activo no hay acceso directo.
-        Livewire::test(EbsRequisiciones::class)->assertDontSee('Asignar equipo a esta SIC');
+        // La ayuda de la pantalla menciona el ícono por nombre: se busca el botón, no el texto.
+        Livewire::test(EbsRequisiciones::class)->assertDontSeeHtml('title="Asignar equipo a esta SIC"');
 
         $screen = Screen::create([
             'module' => 'GestionTI',
@@ -1126,8 +1127,9 @@ class EbsRequisicionesTest extends TestCase
             ->assertSee('Articulo de otra SIC')
             ->assertSee('SIC-CONSULTADA')
             ->assertSee('SIC-OTRA')
-            ->assertSee('Esta SIC')
-            ->assertSee('Solo las líneas de esta SIC')
+            // La ayuda también nombra la etiqueta y la casilla: se valida el dato y el control.
+            ->assertViewHas('lineasSolicitudProveedor', fn ($filas) => collect($filas)->where('esta', true)->count() === 1)
+            ->assertSeeHtml('wire:model.live="soloEstaSic"')
             ->assertDontSee('Precio unitario')
             ->assertDontSee('999');
 
@@ -1141,6 +1143,7 @@ class EbsRequisicionesTest extends TestCase
             ->call('openSolicitudProveedor', $solicitud->id)
             ->assertSee('Articulo de otra SIC')
             ->assertSee('Articulo de la SIC consultada')
-            ->assertDontSee('Esta SIC');
+            ->assertViewHas('lineasSolicitudProveedor', fn ($filas) => collect($filas)->where('esta', true)->isEmpty())
+            ->assertDontSeeHtml('wire:model.live="soloEstaSic"');
     }
 }

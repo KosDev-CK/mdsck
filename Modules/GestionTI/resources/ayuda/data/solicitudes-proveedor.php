@@ -67,8 +67,8 @@ return [
                 'DESPUÉS DE ENVIAR: la solicitud se cierra para usuarios normales (sin editar ni cancelar); un Administrador puede seguir editándola pero sin agregar SICs nuevas. "Reenviar" y "Generar PDF" siguen disponibles para todos.',
                 'CANCELAR: solo desde "Solicitada" y pide confirmación.',
                 'PDF: se imprime una hoja por lugar de entrega, numeradas, con QR del folio y un código de barras por línea; con el QR se abre la solicitud en Recepción y con el código de la línea se va directo a ella para capturar números de serie.',
-                'RECEPCIÓN: la mercancía se registra en "Recepción de Proveedor" contra esta solicitud, en uno o varios embarques. Los activos de una línea que viene de una SIC LOCAL quedan reservados para esa SIC; los de una línea de requisición de EBS directa, folio manual o proyecto quedan libres en stock.',
-                'ASIGNAR A UNA PERSONA: "Asignación de Activo" exige una Solicitud de SIC local autorizada (de ahí sale el empleado). Los equipos de requisiciones de EBS sin SIC local entran a stock sin reserva; para entregarlos a una persona hay que tener su Solicitud de SIC local (capturada con el folio de EBS, que se vincula sola) y asignar el equipo en stock.',
+                'RECEPCIÓN: la mercancía se registra en "Recepción de Proveedor" contra esta solicitud, en uno o varios embarques. Los activos de una línea que viene de una SIC LOCAL quedan reservados para esa SIC; los de una línea de requisición de EBS directa quedan reservados para esa requisición y línea; los de folio manual o proyecto quedan libres en stock.',
+                'ASIGNAR A UNA PERSONA: se hace en "Asignación de Activo" con el folio de la SIC (de EBS o local). Un equipo reservado solo se entrega a la SIC y línea para las que se reservó. Con una SIC de EBS sin SIC local el empleado se elige a mano; no hace falta capturar una Solicitud de SIC local.',
                 'Si una acción tarda, aparece una barra de progreso arriba y los clics repetidos se ignoran: espera a que termine.',
             ],
             'proceso' => [
