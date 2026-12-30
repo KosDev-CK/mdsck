@@ -2,6 +2,7 @@
 
 namespace Modules\GestionTI\Livewire\Avisos;
 
+use App\Support\HoraLocal;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Url;
 use Livewire\Component;
@@ -66,8 +67,8 @@ class Historial extends Component
             ->when($this->tipoAvisoFilter !== '', fn ($q) => $q->where('tipo_aviso_id', $this->tipoAvisoFilter))
             ->when($this->canalFilter !== '', fn ($q) => $q->where('canal', $this->canalFilter))
             ->when($this->estatusFilter !== '', fn ($q) => $q->where('estatus_envio', $this->estatusFilter))
-            ->when($this->fechaDesde !== '', fn ($q) => $q->whereDate('fecha_envio', '>=', $this->fechaDesde))
-            ->when($this->fechaHasta !== '', fn ($q) => $q->whereDate('fecha_envio', '<=', $this->fechaHasta))
+            ->when($this->fechaDesde !== '', fn ($q) => $q->where('fecha_envio', '>=', HoraLocal::inicioDelDia($this->fechaDesde)))
+            ->when($this->fechaHasta !== '', fn ($q) => $q->where('fecha_envio', '<=', HoraLocal::finDelDia($this->fechaHasta)))
             ->orderByDesc('fecha_envio')
             ->paginate(15);
 

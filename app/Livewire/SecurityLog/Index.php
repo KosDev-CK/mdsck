@@ -2,6 +2,7 @@
 
 namespace App\Livewire\SecurityLog;
 
+use App\Support\HoraLocal;
 use App\Models\SecurityEvent;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
@@ -54,8 +55,8 @@ class Index extends Component
                     ->orWhereHas('user', fn ($q) => $q->where('name', 'like', "%{$this->search}%"));
             }))
             ->when($this->eventType, fn ($q) => $q->where('event_type', $this->eventType))
-            ->when($this->from, fn ($q) => $q->whereDate('created_at', '>=', $this->from))
-            ->when($this->to, fn ($q) => $q->whereDate('created_at', '<=', $this->to))
+            ->when($this->from, fn ($q) => $q->where('created_at', '>=', HoraLocal::inicioDelDia($this->from)))
+            ->when($this->to, fn ($q) => $q->where('created_at', '<=', HoraLocal::finDelDia($this->to)))
             ->latest()
             ->paginate(20);
 

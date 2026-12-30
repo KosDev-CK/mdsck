@@ -24,7 +24,7 @@
 </head>
 <body>
     <h1>Carta responsiva de resguardo de activo</h1>
-    <p class="meta">Activo {{ $assignment->asset->codigo }} &middot; Generado el {{ now()->format('d/m/Y H:i') }}</p>
+    <p class="meta">Activo {{ $assignment->asset->codigo }} &middot; Generado el {{ now()->enHoraLocal()->format('d/m/Y H:i') }}</p>
 
     <div class="section-label">Datos de la solicitud</div>
     <table class="fields">

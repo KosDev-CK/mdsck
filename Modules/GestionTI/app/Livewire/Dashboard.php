@@ -2,6 +2,7 @@
 
 namespace Modules\GestionTI\Livewire;
 
+use App\Support\HoraLocal;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Layout;
@@ -65,8 +66,8 @@ class Dashboard extends Component
             Mantenimiento::ESTATUS_PROGRAMADO,
             Mantenimiento::ESTATUS_REPROGRAMADO,
         ])
-            ->whereDate('fecha_programada', '>=', today())
-            ->whereDate('fecha_programada', '<=', today()->addDays(7))
+            ->whereDate('fecha_programada', '>=', HoraLocal::hoy())
+            ->whereDate('fecha_programada', '<=', HoraLocal::hoy()->addDays(7))
             ->count();
     }
 

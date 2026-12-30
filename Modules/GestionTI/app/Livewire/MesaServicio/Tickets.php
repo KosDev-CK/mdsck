@@ -2,6 +2,7 @@
 
 namespace Modules\GestionTI\Livewire\MesaServicio;
 
+use App\Support\HoraLocal;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
 use Livewire\WithPagination;
@@ -43,7 +44,7 @@ class Tickets extends Component
         $this->form = [
             'sdp_id' => null,
             'sdp_display_id' => null,
-            'fecha' => now()->format('Y-m-d'),
+            'fecha' => HoraLocal::ahora()->format('Y-m-d'),
             'empleado_id' => null,
             'observaciones' => null,
         ];

@@ -78,8 +78,8 @@ class EjecutivoTest extends TestCase
         $this->actingAs($this->actingUser());
 
         Livewire::test(Ejecutivo::class)
-            ->assertSet('desde', now()->startOfYear()->toDateString())
-            ->assertSet('hasta', now()->toDateString());
+            ->assertSet('desde', now('America/Mexico_City')->startOfYear()->toDateString())
+            ->assertSet('hasta', now('America/Mexico_City')->toDateString());
     }
 
     public function test_it_counts_total_tickets_and_completados_in_the_range(): void

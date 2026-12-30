@@ -36,7 +36,7 @@
 
     <table class="top-row">
         <tr>
-            <td>Fecha: {{ $link->submission?->submitted_at->format('d/m/Y') }}</td>
+            <td>Fecha: {{ $link->submission?->submitted_at->enHoraLocal()->format('d/m/Y') }}</td>
         </tr>
     </table>
 

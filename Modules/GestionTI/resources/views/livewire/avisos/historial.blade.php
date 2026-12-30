@@ -40,7 +40,7 @@
                     <td class="py-2">
                         <x-ui.badge :color="$record->canal === 'correo' ? 'info' : 'indigo'">{{ $record->canal === 'correo' ? 'Correo' : 'En la aplicación' }}</x-ui.badge>
                     </td>
-                    <td class="py-2 text-gray-500 dark:text-gray-400">{{ $record->fecha_envio->format('d/m/Y H:i') }}</td>
+                    <td class="py-2 text-gray-500 dark:text-gray-400">{{ $record->fecha_envio->enHoraLocal()->format('d/m/Y H:i') }}</td>
                     <td class="py-2">
                         <x-ui.badge :color="$record->estatus_envio === 'enviado' ? 'emerald' : 'red'">{{ $record->estatus_envio === 'enviado' ? 'Enviado' : 'Fallido' }}</x-ui.badge>
                     </td>

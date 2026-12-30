@@ -2,6 +2,7 @@
 
 namespace Modules\GestionTI\Console\Commands;
 
+use App\Support\HoraLocal;
 use Illuminate\Console\Command;
 use Modules\GestionTI\Models\AvisoEnviado;
 use Modules\GestionTI\Models\Mantenimiento;
@@ -72,7 +73,10 @@ class RevisarAvisosProgramadosCommand extends Command
         return AvisoEnviado::where('tipo_aviso_id', $tipoAvisoId)
             ->where('entidad_relacionada', $entidadRelacionada)
             ->where('entidad_id', $entidadId)
-            ->whereDate('fecha_envio', today())
+            ->whereBetween('fecha_envio', [
+                HoraLocal::inicioDelDia(HoraLocal::hoy()->toDateString()),
+                HoraLocal::finDelDia(HoraLocal::hoy()->toDateString()),
+            ])
             ->exists();
     }
 
@@ -87,7 +91,7 @@ class RevisarAvisosProgramadosCommand extends Command
     private function revisarMantenimientosProximosAVencer(AvisoDispatcher $dispatcher): void
     {
         $mantenimientos = $this->mantenimientosEnEstatusVigente()
-            ->whereBetween('fecha_programada', [today()->toDateString(), today()->addDays(7)->toDateString()])
+            ->whereBetween('fecha_programada', [HoraLocal::hoy()->toDateString(), HoraLocal::hoy()->addDays(7)->toDateString()])
             ->get();
 
         foreach ($mantenimientos as $mantenimiento) {
@@ -106,7 +110,7 @@ class RevisarAvisosProgramadosCommand extends Command
     private function revisarMantenimientosVencidos(AvisoDispatcher $dispatcher): void
     {
         $mantenimientos = $this->mantenimientosEnEstatusVigente()
-            ->where('fecha_programada', '<', today()->toDateString())
+            ->where('fecha_programada', '<', HoraLocal::hoy()->toDateString())
             ->get();
 
         foreach ($mantenimientos as $mantenimiento) {
@@ -147,7 +151,7 @@ class RevisarAvisosProgramadosCommand extends Command
     private function revisarPresupuestoCostoPendiente(AvisoDispatcher $dispatcher): void
     {
         $articulos = ProyectoPresupuestoArticulo::where('estatus_captura', ProyectoPresupuestoArticulo::ESTATUS_CAPTURA_PENDIENTE)
-            ->whereHas('proyecto', fn ($q) => $q->where('fecha_limite_captura', '<=', today()->addDays(3)->toDateString()))
+            ->whereHas('proyecto', fn ($q) => $q->where('fecha_limite_captura', '<=', HoraLocal::hoy()->addDays(3)->toDateString()))
             ->with(['proyecto', 'responsableCosto'])
             ->get();
 

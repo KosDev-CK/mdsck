@@ -2,6 +2,7 @@
 
 namespace Modules\GestionTI\Livewire\Compras;
 
+use App\Support\HoraLocal;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
@@ -183,7 +184,7 @@ class Facturas extends Component
         $this->form = [
             'folio_factura' => '',
             'vendor_id' => null,
-            'fecha_recepcion' => now()->format('Y-m-d'),
+            'fecha_recepcion' => HoraLocal::ahora()->format('Y-m-d'),
             'monto_total' => null,
             'moneda' => 'MXN',
             'partida_presupuestal' => null,
@@ -384,7 +385,7 @@ class Facturas extends Component
 
         $record->update([
             'estatus' => Invoice::ESTATUS_AUTORIZADA,
-            'fecha_autorizacion' => now()->format('Y-m-d'),
+            'fecha_autorizacion' => HoraLocal::ahora()->format('Y-m-d'),
         ]);
         session()->flash('status', 'Factura marcada como autorizada.');
     }
@@ -399,7 +400,7 @@ class Facturas extends Component
 
         $record->update([
             'estatus' => Invoice::ESTATUS_PAGADA,
-            'fecha_pago' => now()->format('Y-m-d'),
+            'fecha_pago' => HoraLocal::ahora()->format('Y-m-d'),
         ]);
         session()->flash('status', 'Factura marcada como pagada.');
     }

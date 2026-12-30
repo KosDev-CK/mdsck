@@ -2,6 +2,7 @@
 
 namespace Modules\GestionTI\Livewire\PresupuestoProyectos;
 
+use App\Support\HoraLocal;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
@@ -243,7 +244,7 @@ class Show extends Component
 
         $articulo->update(array_merge($this->costoForm, [
             'estatus_captura' => ProyectoPresupuestoArticulo::ESTATUS_CAPTURA_CAPTURADO,
-            'fecha_captura' => now()->format('Y-m-d'),
+            'fecha_captura' => HoraLocal::ahora()->format('Y-m-d'),
         ]));
 
         $todoCapturado = $this->proyectoPresupuesto->articulos()
@@ -419,7 +420,7 @@ class Show extends Component
 
         $autorizacion->update([
             'estatus' => ProyectoPresupuestoAutorizacion::ESTATUS_APROBADO,
-            'fecha_resolucion' => now()->format('Y-m-d'),
+            'fecha_resolucion' => HoraLocal::ahora()->format('Y-m-d'),
             'comentario' => ($comentario ?? '') !== '' ? $comentario : null,
         ]);
 
@@ -462,7 +463,7 @@ class Show extends Component
 
         $autorizacion->update([
             'estatus' => ProyectoPresupuestoAutorizacion::ESTATUS_RECHAZADO,
-            'fecha_resolucion' => now()->format('Y-m-d'),
+            'fecha_resolucion' => HoraLocal::ahora()->format('Y-m-d'),
             'comentario' => ($comentario ?? '') !== '' ? $comentario : null,
         ]);
 

@@ -76,7 +76,7 @@
                 <dt class="text-gray-500 dark:text-gray-400">Validación física de la ficha técnica</dt>
                 <dd class="text-gray-900 dark:text-gray-100">
                     @if ($asset->validacion_fisica_at)
-                        {{ $asset->validacion_fisica_at->format('d/m/Y') }}@if ($asset->validadoFisicamentePor) · {{ $asset->validadoFisicamentePor->name }}@endif
+                        {{ $asset->validacion_fisica_at->enHoraLocal()->format('d/m/Y') }}@if ($asset->validadoFisicamentePor) · {{ $asset->validadoFisicamentePor->name }}@endif
                     @else
                         <span class="text-gray-500 dark:text-gray-400">Sin validar</span>
                     @endif

@@ -2,6 +2,7 @@
 
 namespace Modules\GestionTI\Providers;
 
+use App\Support\HoraLocal;
 use Livewire\Livewire;
 use Modules\GestionTI\Console\Commands\EbsBackfillCommand;
 use Modules\GestionTI\Console\Commands\EbsReintentarFallidosCommand;
@@ -158,7 +159,7 @@ class GestionTIServiceProvider extends ModuleServiceProvider
      */
     protected function configureSchedules(Schedule $schedule): void
     {
-        $schedule->command('gestionti:revisar-avisos-programados')->daily();
+        $schedule->command('gestionti:revisar-avisos-programados')->daily()->timezone(HoraLocal::zona());
 
         // Fase 5, punto 1 (EBS) — creadas SIEMPRE antes de aprobadas (crea
         // el registro base que aprobadas completa). Mismo horario (01:00)

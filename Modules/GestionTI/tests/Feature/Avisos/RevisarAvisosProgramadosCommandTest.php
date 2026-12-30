@@ -84,7 +84,7 @@ class RevisarAvisosProgramadosCommandTest extends TestCase
             'asset_id' => $asset->id,
             'tipo' => Mantenimiento::TIPO_PREVENTIVO,
             'origen_ejecucion' => Mantenimiento::ORIGEN_INTERNO,
-            'fecha_programada' => today()->addDays(3)->format('Y-m-d'),
+            'fecha_programada' => \App\Support\HoraLocal::hoy()->addDays(3)->format('Y-m-d'),
             'estatus' => Mantenimiento::ESTATUS_PROGRAMADO,
         ]);
 
@@ -105,7 +105,7 @@ class RevisarAvisosProgramadosCommandTest extends TestCase
             'asset_id' => $asset->id,
             'tipo' => Mantenimiento::TIPO_PREVENTIVO,
             'origen_ejecucion' => Mantenimiento::ORIGEN_INTERNO,
-            'fecha_programada' => today()->addDays(10)->format('Y-m-d'),
+            'fecha_programada' => \App\Support\HoraLocal::hoy()->addDays(10)->format('Y-m-d'),
             'estatus' => Mantenimiento::ESTATUS_PROGRAMADO,
         ]);
 
@@ -125,7 +125,7 @@ class RevisarAvisosProgramadosCommandTest extends TestCase
             'asset_id' => $asset->id,
             'tipo' => Mantenimiento::TIPO_PREVENTIVO,
             'origen_ejecucion' => Mantenimiento::ORIGEN_INTERNO,
-            'fecha_programada' => today()->addDays(2)->format('Y-m-d'),
+            'fecha_programada' => \App\Support\HoraLocal::hoy()->addDays(2)->format('Y-m-d'),
             'estatus' => Mantenimiento::ESTATUS_REALIZADO,
         ]);
 
@@ -145,7 +145,7 @@ class RevisarAvisosProgramadosCommandTest extends TestCase
             'asset_id' => $asset->id,
             'tipo' => Mantenimiento::TIPO_CORRECTIVO,
             'origen_ejecucion' => Mantenimiento::ORIGEN_INTERNO,
-            'fecha_programada' => today()->subDays(2)->format('Y-m-d'),
+            'fecha_programada' => \App\Support\HoraLocal::hoy()->subDays(2)->format('Y-m-d'),
             'estatus' => Mantenimiento::ESTATUS_REPROGRAMADO,
         ]);
 
@@ -223,8 +223,8 @@ class RevisarAvisosProgramadosCommandTest extends TestCase
             'direccion_centro' => 'Av. Siempre Viva 123',
             'area_operativa_solicitante_id' => $area->id,
             'pm_responsable_id' => $pm->id,
-            'fecha_solicitud' => today()->format('Y-m-d'),
-            'fecha_limite_captura' => today()->addDays(2)->format('Y-m-d'),
+            'fecha_solicitud' => \App\Support\HoraLocal::hoy()->format('Y-m-d'),
+            'fecha_limite_captura' => \App\Support\HoraLocal::hoy()->addDays(2)->format('Y-m-d'),
             'estatus' => ProyectoPresupuesto::ESTATUS_EN_CAPTURA_COSTOS,
         ]);
 
@@ -267,8 +267,8 @@ class RevisarAvisosProgramadosCommandTest extends TestCase
             'direccion_centro' => 'Av. Siempre Viva 123',
             'area_operativa_solicitante_id' => $area->id,
             'pm_responsable_id' => $pm->id,
-            'fecha_solicitud' => today()->format('Y-m-d'),
-            'fecha_limite_captura' => today()->addDays(30)->format('Y-m-d'),
+            'fecha_solicitud' => \App\Support\HoraLocal::hoy()->format('Y-m-d'),
+            'fecha_limite_captura' => \App\Support\HoraLocal::hoy()->addDays(30)->format('Y-m-d'),
             'estatus' => ProyectoPresupuesto::ESTATUS_EN_CAPTURA_COSTOS,
         ]);
 

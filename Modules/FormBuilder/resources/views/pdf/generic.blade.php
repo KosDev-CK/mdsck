@@ -24,7 +24,7 @@
     @endif
     <p class="meta">
         Ticket {{ $link->ticket_number }} &middot; {{ $link->recipient_email }} &middot;
-        Respondido el {{ $link->submission?->submitted_at->format('d/m/Y H:i') }}
+        Respondido el {{ $link->submission?->submitted_at->enHoraLocal()->format('d/m/Y H:i') }}
     </p>
 
     @php $answersByField = $link->submission?->answers->keyBy('form_field_id') ?? collect(); @endphp

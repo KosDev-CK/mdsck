@@ -2,6 +2,7 @@
 
 namespace Modules\GestionTI\Livewire\Inventarios;
 
+use App\Support\HoraLocal;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
@@ -225,7 +226,7 @@ class Stock extends Component
             StockMovement::create([
                 'asset_id' => $asset->id,
                 'tipo' => StockMovement::TIPO_TRASLADO,
-                'fecha' => now()->format('Y-m-d'),
+                'fecha' => HoraLocal::ahora()->format('Y-m-d'),
                 'usuario_responsable_id' => auth()->id(),
                 'referencia_tipo' => 'manual',
                 'ubicacion_origen_id' => $asset->ubicacion_actual_id,

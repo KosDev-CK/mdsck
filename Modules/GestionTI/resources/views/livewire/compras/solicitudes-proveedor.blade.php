@@ -95,7 +95,7 @@
                                         wire:click="avisarEncargados({{ $record->id }})"
                                         wire:confirm="¿Avisar a los encargados de cada lugar de entrega? Solo se les escribe a ellos, no al proveedor."
                                         icon="heroicon-o-bell-alert"
-                                        :title="'Avisar a encargados de entrega (solo a ellos, no al proveedor)'.($record->encargados_avisados_at ? ' — último aviso '.$record->encargados_avisados_at->format('d/m/Y') : '')"
+                                        :title="'Avisar a encargados de entrega (solo a ellos, no al proveedor)'.($record->encargados_avisados_at ? ' — último aviso '.$record->encargados_avisados_at->enHoraLocal()->format('d/m/Y') : '')"
                                     />
                                 @endif
 

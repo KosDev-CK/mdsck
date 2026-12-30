@@ -52,7 +52,7 @@
                 <tr>
                     <td style="vertical-align: top;">
                         <h1>{{ $solicitud->vendor?->es_interno ? 'Solicitud interna' : 'Solicitud a Proveedor' }}</h1>
-                        <p class="meta">Folio {{ $solicitud->folio }} &middot; Generado el {{ now()->format('d/m/Y H:i') }}</p>
+                        <p class="meta">Folio {{ $solicitud->folio }} &middot; Generado el {{ now()->enHoraLocal()->format('d/m/Y H:i') }}</p>
                     </td>
                     <td style="vertical-align: top; text-align: right; width: 260px;">
                         {{-- QR del folio: se escanea en Recepción de Proveedor para abrir esta solicitud (en cada hoja). --}}
@@ -141,7 +141,7 @@
             </table>
 
             @if ($loop->last)
-                <p class="pie">Generado desde el sistema el {{ now()->format('d/m/Y H:i') }}</p>
+                <p class="pie">Generado desde el sistema el {{ now()->enHoraLocal()->format('d/m/Y H:i') }}</p>
             @endif
         </div>
     @endforeach

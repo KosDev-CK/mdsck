@@ -48,7 +48,7 @@
             <td style="width: 15%;">Solicitante:</td>
             <td class="value" style="width: 45%;">{{ $val('nombre') }} {{ $val('apellidos') }}</td>
             <td style="width: 10%;">Fecha:</td>
-            <td class="value" style="width: 30%;">{{ $link->submission?->submitted_at->format('d/m/Y') }}</td>
+            <td class="value" style="width: 30%;">{{ $link->submission?->submitted_at->enHoraLocal()->format('d/m/Y') }}</td>
         </tr>
     </table>
 

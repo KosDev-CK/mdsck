@@ -90,7 +90,7 @@
                             <td class="py-2 text-gray-500 dark:text-gray-400">{{ $link->form->name }}</td>
                             <td class="py-2 text-gray-500 dark:text-gray-400">{{ $link->recipient_email }}</td>
                             <td class="py-2"><x-ui.badge :color="$statusColor">{{ $statusLabel }}</x-ui.badge></td>
-                            <td class="py-2 text-gray-500 dark:text-gray-400">{{ $link->created_at->format('d/m/Y H:i') }}</td>
+                            <td class="py-2 text-gray-500 dark:text-gray-400">{{ $link->created_at->enHoraLocal()->format('d/m/Y H:i') }}</td>
                             <td class="py-2 text-right whitespace-nowrap">
                                 @if ($status === 'used')
                                     <a href="{{ route('formbuilder.links.show', $link) }}" class="text-sm text-primary hover:underline">

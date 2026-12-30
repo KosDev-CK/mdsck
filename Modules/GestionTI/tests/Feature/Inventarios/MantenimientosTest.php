@@ -101,7 +101,7 @@ class MantenimientosTest extends TestCase
             ->call('create')
             ->set('form.tipo', Mantenimiento::TIPO_PREVENTIVO)
             ->set('form.asset_id', $asset->id)
-            ->assertSet('form.fecha_programada', now()->addMonths(6)->format('Y-m-d'));
+            ->assertSet('form.fecha_programada', \App\Support\HoraLocal::ahora()->addMonths(6)->format('Y-m-d'));
     }
 
     public function test_preventivo_leaves_fecha_programada_empty_without_active_periodicidad(): void

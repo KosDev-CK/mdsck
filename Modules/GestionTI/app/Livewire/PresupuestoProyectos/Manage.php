@@ -2,6 +2,7 @@
 
 namespace Modules\GestionTI\Livewire\PresupuestoProyectos;
 
+use App\Support\HoraLocal;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
 use Livewire\WithPagination;
@@ -75,8 +76,8 @@ class Manage extends Component
             'direccion_centro' => '',
             'area_operativa_solicitante_id' => null,
             'pm_responsable_id' => null,
-            'fecha_solicitud' => now()->format('Y-m-d'),
-            'fecha_limite_captura' => now()->addDays(15)->format('Y-m-d'),
+            'fecha_solicitud' => HoraLocal::ahora()->format('Y-m-d'),
+            'fecha_limite_captura' => HoraLocal::ahora()->addDays(15)->format('Y-m-d'),
             'factor_administrativo' => '1.0350',
         ];
         $this->resetValidation();

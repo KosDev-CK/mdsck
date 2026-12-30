@@ -2,6 +2,7 @@
 
 namespace Modules\GestionTI\Livewire\Inventarios;
 
+use App\Support\HoraLocal;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -268,7 +269,7 @@ class Asignaciones extends Component
             'empleado_id' => null,
             'motivo_excepcion' => null,
             'asset_id' => null,
-            'fecha_asignacion' => now()->format('Y-m-d'),
+            'fecha_asignacion' => HoraLocal::ahora()->format('Y-m-d'),
             'estado_equipo_entrega' => null,
             'accesorios_entregados' => null,
             'responsable_entrega_id' => null,

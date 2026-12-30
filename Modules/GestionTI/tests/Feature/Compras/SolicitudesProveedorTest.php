@@ -332,7 +332,7 @@ class SolicitudesProveedorTest extends TestCase
     public function test_suggested_folio_uses_a_2_digit_year(): void
     {
         $this->actingAs($this->actingUser());
-        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-10-01'));
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-10-01 12:00:00'));
 
         $component = Livewire::test(SolicitudesProveedor::class)->call('create');
 
@@ -343,7 +343,7 @@ class SolicitudesProveedorTest extends TestCase
     public function test_suggested_folio_sequence_increments_per_day_with_the_new_format(): void
     {
         $this->actingAs($this->actingUser());
-        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-10-01'));
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-10-01 12:00:00'));
         $vendor = $this->proveedor();
 
         Livewire::test(SolicitudesProveedor::class)

@@ -2,6 +2,7 @@
 
 namespace Modules\GestionTI\Livewire\Compras;
 
+use App\Support\HoraLocal;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -805,7 +806,7 @@ class Recepciones extends Component
 
         $this->form = [
             'folio_remision' => '',
-            'fecha_recepcion' => now()->format('Y-m-d'),
+            'fecha_recepcion' => HoraLocal::ahora()->format('Y-m-d'),
             'observaciones' => null,
         ];
         $this->selectedSolicitudId = $solicitud->id;

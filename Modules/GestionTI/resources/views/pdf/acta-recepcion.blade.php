@@ -23,7 +23,7 @@
 </head>
 <body>
     <h1>Acta de Entrega-Recepción de Proveedor</h1>
-    <p class="meta">Folio de remisión {{ $recepcion->folio_remision }} &middot; Generado el {{ now()->format('d/m/Y H:i') }}</p>
+    <p class="meta">Folio de remisión {{ $recepcion->folio_remision }} &middot; Generado el {{ now()->enHoraLocal()->format('d/m/Y H:i') }}</p>
 
     <div class="section-label">Datos de la recepción</div>
     <table class="fields">

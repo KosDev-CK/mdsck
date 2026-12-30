@@ -2,6 +2,7 @@
 
 namespace Modules\GestionTI\Http\Controllers\MesaServicio;
 
+use App\Support\HoraLocal;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Modules\GestionTI\Models\EbsRequisition;
@@ -53,7 +54,7 @@ class EbsRequisicionesExportController extends Controller
             $this->vinculadaLabel($r),
         ]);
 
-        return $this->streamXlsx('sic-ebs-'.now()->format('Y-m-d').'.xlsx', $headers, $rows->all());
+        return $this->streamXlsx('sic-ebs-'.HoraLocal::ahora()->format('Y-m-d').'.xlsx', $headers, $rows->all());
     }
 
     private function vinculadaLabel(EbsRequisition $record): string

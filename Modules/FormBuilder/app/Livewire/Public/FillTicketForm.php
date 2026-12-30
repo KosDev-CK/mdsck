@@ -317,7 +317,7 @@ class FillTicketForm extends Component
                     }
 
                     $value = match ($field->type) {
-                        'timestamp' => now()->toDateTimeString(),
+                        'timestamp' => now()->enHoraLocal()->toDateTimeString(),
                         default => $this->answers[$field->field_key] ?? null,
                     };
 

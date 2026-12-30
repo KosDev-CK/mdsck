@@ -426,7 +426,7 @@ class ValidacionActivosTest extends TestCase
 
         // "Fecha de Validación" y "Validado por": el último que actualizó el activo.
         $compliance = \Modules\GestionTI\Models\AssetCompliance::where('asset_id', $asset->id)->firstOrFail();
-        $this->assertSame(now()->toDateString(), \Illuminate\Support\Carbon::parse($compliance->fecha_validacion)->toDateString());
+        $this->assertSame(\App\Support\HoraLocal::hoy()->toDateString(), \Illuminate\Support\Carbon::parse($compliance->fecha_validacion)->toDateString());
         $this->assertSame($validador->id, $compliance->validado_por_id);
     }
 
@@ -733,7 +733,7 @@ class ValidacionActivosTest extends TestCase
 
         $compliance = \Modules\GestionTI\Models\AssetCompliance::where('asset_id', $asset->id)->firstOrFail();
         $this->assertSame($validador->id, $compliance->validado_por_id);
-        $this->assertSame(now()->toDateString(), \Illuminate\Support\Carbon::parse($compliance->fecha_validacion)->toDateString());
+        $this->assertSame(\App\Support\HoraLocal::hoy()->toDateString(), \Illuminate\Support\Carbon::parse($compliance->fecha_validacion)->toDateString());
     }
 
     public function test_quick_validate_can_be_repeated_to_revalidate_an_already_validated_asset(): void

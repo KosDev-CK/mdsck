@@ -2,6 +2,7 @@
 
 namespace Modules\GestionTI\Console\Commands;
 
+use App\Support\HoraLocal;
 use Illuminate\Console\Command;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
@@ -360,7 +361,7 @@ class ImportarHistoricoCommand extends Command
     {
         $this->dryRun = (bool) $this->option('dry-run');
         $path = $this->option('path') ?: storage_path('app/imports/Inventario.xlsx');
-        $reportPath = $this->option('report') ?: storage_path('app/imports/reporte-reconciliacion-'.now()->format('Ymd-His').'.xlsx');
+        $reportPath = $this->option('report') ?: storage_path('app/imports/reporte-reconciliacion-'.HoraLocal::ahora()->format('Ymd-His').'.xlsx');
 
         if (! is_file($path)) {
             $this->error("No se encontró el archivo Excel en: {$path}");
@@ -1195,7 +1196,7 @@ class ImportarHistoricoCommand extends Command
         }
 
         foreach ($vigentes as $vigente) {
-            $vigente->update(['fecha_devolucion' => now()->toDateString()]);
+            $vigente->update(['fecha_devolucion' => HoraLocal::hoy()->toDateString()]);
         }
 
         if ($vigentes->isNotEmpty()) {

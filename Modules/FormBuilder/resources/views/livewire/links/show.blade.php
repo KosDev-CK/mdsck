@@ -26,7 +26,7 @@
                 </div>
                 <div>
                     <dt class="text-gray-500 dark:text-gray-400">Respondido</dt>
-                    <dd class="text-gray-900 dark:text-gray-100 font-medium">{{ $ticketFormLink->submission?->submitted_at->format('d/m/Y H:i') }}</dd>
+                    <dd class="text-gray-900 dark:text-gray-100 font-medium">{{ $ticketFormLink->submission?->submitted_at->enHoraLocal()->format('d/m/Y H:i') }}</dd>
                 </div>
             </dl>
             @if ($ticketFormLink->submission)

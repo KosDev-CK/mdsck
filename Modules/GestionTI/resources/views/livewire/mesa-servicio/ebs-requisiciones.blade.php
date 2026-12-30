@@ -284,7 +284,7 @@
                             <td class="py-2 text-sm">
                                 @if ($atendida)
                                     <x-ui.badge color="gray">Atendida</x-ui.badge>
-                                    <span class="block text-xs text-gray-500 dark:text-gray-400">{{ $atendida->motivo }} — {{ $atendida->usuario?->name }}, {{ $atendida->created_at?->format('d/m/Y') }}</span>
+                                    <span class="block text-xs text-gray-500 dark:text-gray-400">{{ $atendida->motivo }} — {{ $atendida->usuario?->name }}, {{ $atendida->created_at?->enHoraLocal()?->format('d/m/Y') }}</span>
                                     <button type="button" wire:click="reabrirLinea({{ $line->requisition_line_id }})" class="text-xs text-primary hover:underline">Volver a ofrecerla</button>
                                 @elseif ($tomada)
                                     <x-ui.badge color="indigo">En solicitud {{ $tomada->solicitud?->folio }}</x-ui.badge>

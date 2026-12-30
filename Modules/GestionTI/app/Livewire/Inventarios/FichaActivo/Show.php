@@ -121,7 +121,7 @@ class Show extends Component
                 ->implode(' · ');
 
             $events[] = $this->event(
-                fecha: $log->created_at,
+                fecha: $log->created_at->enHoraLocal(),
                 fallback: $log->created_at,
                 orden: 10,
                 tipo: 'validacion_ficha',

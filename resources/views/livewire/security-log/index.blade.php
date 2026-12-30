@@ -42,7 +42,7 @@
                 <tbody>
                     @forelse ($events as $event)
                         <tr class="border-b border-gray-50 dark:border-gray-800">
-                            <td class="py-2 text-gray-500 whitespace-nowrap dark:text-gray-400">{{ $event->created_at->format('Y-m-d H:i') }}</td>
+                            <td class="py-2 text-gray-500 whitespace-nowrap dark:text-gray-400">{{ $event->created_at->enHoraLocal()->format('Y-m-d H:i') }}</td>
                             <td class="py-2 whitespace-nowrap">
                                 <div class="font-medium text-gray-900 dark:text-gray-100">{{ $event->user?->name ?? '—' }}</div>
                                 <div class="text-gray-400 text-xs dark:text-gray-500">{{ $event->email }}</div>

@@ -2,6 +2,7 @@
 
 namespace Modules\GestionTI\Livewire\Inventarios;
 
+use App\Support\HoraLocal;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
@@ -146,7 +147,7 @@ class Mantenimientos extends Component
             return;
         }
 
-        $this->form['fecha_programada'] = now()->addMonths($periodicidad->meses_sugeridos)->format('Y-m-d');
+        $this->form['fecha_programada'] = HoraLocal::ahora()->addMonths($periodicidad->meses_sugeridos)->format('Y-m-d');
     }
 
     /**
@@ -319,7 +320,7 @@ class Mantenimientos extends Component
         $this->completandoId = $id;
         $this->completandoRecord = $record;
         $this->completarForm = [
-            'fecha_realizada' => now()->format('Y-m-d'),
+            'fecha_realizada' => HoraLocal::ahora()->format('Y-m-d'),
             'diagnostico' => null,
             'costo' => null,
             'realizado_por_id' => null,

@@ -2,6 +2,7 @@
 
 namespace Modules\GestionTI\Livewire\Compras;
 
+use App\Support\HoraLocal;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Collection;
@@ -308,7 +309,7 @@ class SolicitudesProveedor extends Component
      */
     private function suggestFolio(): string
     {
-        $prefix = 'SP-'.now()->format('ymd').'-';
+        $prefix = 'SP-'.HoraLocal::ahora()->format('ymd').'-';
         $seq = SolicitudProveedor::where('folio', 'like', $prefix.'%')->count() + 1;
 
         return $prefix.str_pad((string) $seq, 3, '0', STR_PAD_LEFT);
@@ -390,7 +391,7 @@ class SolicitudesProveedor extends Component
         $this->form = [
             'folio' => $this->suggestFolio(),
             'vendor_id' => null,
-            'fecha_solicitud' => now()->format('Y-m-d'),
+            'fecha_solicitud' => HoraLocal::ahora()->format('Y-m-d'),
             'fecha_entrega_prometida' => SolicitudProveedor::entregaPrometidaPorDefecto(now()),
             'ticket_id' => null,
             'proyecto_presupuesto_articulo_id' => null,
@@ -1132,8 +1133,8 @@ class SolicitudesProveedor extends Component
 
             if ($prometida === null
                 || $prometida->toDateString() === SolicitudProveedor::entregaPrometidaPorDefecto($record->fecha_solicitud)
-                || $prometida->lt(today())) {
-                $record->fecha_entrega_prometida = SolicitudProveedor::entregaPrometidaPorDefecto(today());
+                || $prometida->lt(HoraLocal::hoy())) {
+                $record->fecha_entrega_prometida = SolicitudProveedor::entregaPrometidaPorDefecto(HoraLocal::hoy());
             }
         }
         $record->ultimo_envio_at = now();

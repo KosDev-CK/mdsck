@@ -2,6 +2,7 @@
 
 namespace Modules\GestionTI\Livewire\MesaServicio;
 
+use App\Support\HoraLocal;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
@@ -121,7 +122,7 @@ class SolicitudesSic extends Component
             'unidad_negocio_id' => null,
             'articulo_id' => null,
             'urgencia' => null,
-            'fecha_solicitud' => now()->format('Y-m-d'),
+            'fecha_solicitud' => HoraLocal::ahora()->format('Y-m-d'),
         ];
         $this->adjunto = null;
         $this->currentAdjunto = null;

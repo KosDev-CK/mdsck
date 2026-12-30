@@ -449,7 +449,7 @@ class ImportarHistoricoCommandTest extends TestCase
 
         // SN001 (tocado en el portal): conserva al último que lo actualizó.
         $this->assertSame($validadorPortal, $sn001->fresh()->compliance->validado_por_id);
-        $this->assertSame(now()->toDateString(), \Illuminate\Support\Carbon::parse($sn001->fresh()->compliance->fecha_validacion)->toDateString());
+        $this->assertSame(\App\Support\HoraLocal::hoy()->toDateString(), \Illuminate\Support\Carbon::parse($sn001->fresh()->compliance->fecha_validacion)->toDateString());
 
         // SN003 (sin tocar): sigue el Excel de siempre.
         $this->assertSame('XYZ', $sn003->fresh()->compliance->validadoPor->nombre);

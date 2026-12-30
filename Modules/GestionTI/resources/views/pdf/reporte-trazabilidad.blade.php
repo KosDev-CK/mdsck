@@ -19,7 +19,7 @@
 </head>
 <body>
     <h1>Reporte de Trazabilidad del Activo</h1>
-    <p class="meta">Activo {{ $asset->codigo }} &middot; Generado el {{ now()->format('d/m/Y H:i') }}</p>
+    <p class="meta">Activo {{ $asset->codigo }} &middot; Generado el {{ now()->enHoraLocal()->format('d/m/Y H:i') }}</p>
 
     <div class="section-label">Datos del activo</div>
     <table class="fields">

@@ -17,7 +17,7 @@
 </head>
 <body>
     <h1>Formato de Solicitud Interna de Compra (SIC)</h1>
-    <p class="meta">Folio {{ $solicitud->folio_sic ?? 'Sin folio asignado' }} &middot; Generado el {{ now()->format('d/m/Y H:i') }}</p>
+    <p class="meta">Folio {{ $solicitud->folio_sic ?? 'Sin folio asignado' }} &middot; Generado el {{ now()->enHoraLocal()->format('d/m/Y H:i') }}</p>
 
     @php
         $estatusLabels = [
@@ -108,6 +108,6 @@
         </tr>
     </table>
 
-    <p class="pie">Generado desde el sistema el {{ now()->format('d/m/Y H:i') }}</p>
+    <p class="pie">Generado desde el sistema el {{ now()->enHoraLocal()->format('d/m/Y H:i') }}</p>
 </body>
 </html>

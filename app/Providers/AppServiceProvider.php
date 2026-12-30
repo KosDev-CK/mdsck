@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Support\HoraLocal;
+use Illuminate\Support\Carbon;
 use App\Mail\Transport\MicrosoftGraphTransport;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Middleware\TrustProxies;
@@ -24,6 +26,11 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Carbon::macro('enHoraLocal', function () {
+            /** @var Carbon $this */
+            return $this->copy()->setTimezone(HoraLocal::zona());
+        });
+
         // IP(s) del reverse proxy de confianza (TRUSTED_PROXIES en .env), para que
         // request()->ip() devuelva el cliente real y request()->isSecure() detecte
         // https vía X-Forwarded-Proto. No puede fijarse en bootstrap/app.php: esa

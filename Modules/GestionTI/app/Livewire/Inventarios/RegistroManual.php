@@ -2,6 +2,7 @@
 
 namespace Modules\GestionTI\Livewire\Inventarios;
 
+use App\Support\HoraLocal;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
@@ -173,7 +174,7 @@ class RegistroManual extends Component
             'service_tag' => null,
             'costo_adquisicion' => null,
             'vendor_id' => null,
-            'fecha_alta_stock' => now()->format('Y-m-d'),
+            'fecha_alta_stock' => HoraLocal::ahora()->format('Y-m-d'),
             'fecha_inicio_garantia' => null,
             'fecha_fin_garantia' => null,
             'ubicacion_actual_id' => null,

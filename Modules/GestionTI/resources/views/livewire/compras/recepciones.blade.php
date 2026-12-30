@@ -97,7 +97,7 @@
                     <td class="py-2 text-gray-500 dark:text-gray-400">{{ $solicitud->fecha_solicitud?->format('d/m/Y') }}</td>
                     <td class="py-2 whitespace-nowrap text-gray-500 dark:text-gray-400">
                         {{ $solicitud->fecha_entrega_prometida?->format('d/m/Y') ?? '—' }}
-                        @if ($admite && $solicitud->fecha_entrega_prometida?->lt(today()))
+                        @if ($admite && $solicitud->fecha_entrega_prometida?->lt(\App\Support\HoraLocal::hoy()))
                             <x-ui.badge color="red">Vencida</x-ui.badge>
                         @endif
                     </td>
@@ -121,7 +121,7 @@
                     <span><strong>Proveedor:</strong> {{ $solicitudSeleccionada->vendor?->nombre_comercial }}@if ($solicitudSeleccionada->vendor?->es_interno) (interno)@endif</span>
                     @if ($solicitudSeleccionada->vendor?->es_interno)
                         @if ($solicitudSeleccionada->entrega_confirmada_at)
-                            <span><strong>Entrega confirmada:</strong> {{ $solicitudSeleccionada->entregaConfirmadaPor?->name }} · {{ $solicitudSeleccionada->entrega_confirmada_at->format('d/m/Y') }}</span>
+                            <span><strong>Entrega confirmada:</strong> {{ $solicitudSeleccionada->entregaConfirmadaPor?->name }} · {{ $solicitudSeleccionada->entrega_confirmada_at->enHoraLocal()->format('d/m/Y') }}</span>
                         @else
                             <x-ui.badge color="amber">El área aún no confirma la entrega</x-ui.badge>
                         @endif

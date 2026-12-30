@@ -166,7 +166,7 @@
                         @if ($asset->validacion_fisica_at)
                             <x-ui.badge color="emerald">Validado</x-ui.badge>
                             <span class="block text-xs text-gray-400">
-                                {{ $asset->validacion_fisica_at->format('d/m/Y') }}@if ($asset->validadoFisicamentePor) · {{ $asset->validadoFisicamentePor->name }}@endif
+                                {{ $asset->validacion_fisica_at->enHoraLocal()->format('d/m/Y') }}@if ($asset->validadoFisicamentePor) · {{ $asset->validadoFisicamentePor->name }}@endif
                             </span>
                         @else
                             <x-ui.badge color="gray">Sin validar</x-ui.badge>
@@ -302,7 +302,7 @@
                                     <span class="text-xs text-gray-400">(validador #{{ $registro->validador_id }})</span>
                                 @endif
                             </div>
-                            <span class="text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap">{{ $registro->created_at->format('d/m/Y H:i') }}</span>
+                            <span class="text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap">{{ $registro->created_at->enHoraLocal()->format('d/m/Y H:i') }}</span>
                         </div>
                         @if (! empty($registro->cambios))
                             <ul class="mt-2 space-y-0.5 text-sm text-gray-600 dark:text-gray-300">

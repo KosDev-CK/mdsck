@@ -41,17 +41,17 @@
                     <td class="py-2 font-medium text-gray-900 dark:text-gray-100">{{ $registro->folio }}</td>
                     <td class="py-2">{{ $registro->vendor?->nombre_comercial }}</td>
                     <td class="py-2 text-gray-500 dark:text-gray-400">{{ $registro->creadoPor?->name ?? '—' }}</td>
-                    <td class="py-2 text-gray-500 dark:text-gray-400">{{ $registro->enviada_at?->format('d/m/Y') }}</td>
+                    <td class="py-2 text-gray-500 dark:text-gray-400">{{ $registro->enviada_at?->enHoraLocal()?->format('d/m/Y') }}</td>
                     <td class="py-2 whitespace-nowrap text-gray-500 dark:text-gray-400">
                         {{ $registro->fecha_entrega_prometida?->format('d/m/Y') ?? '—' }}
-                        @if ($registro->entrega_confirmada_at === null && $registro->fecha_entrega_prometida?->lt(today()))
+                        @if ($registro->entrega_confirmada_at === null && $registro->fecha_entrega_prometida?->lt(\App\Support\HoraLocal::hoy()))
                             <x-ui.badge color="red">Vencida</x-ui.badge>
                         @endif
                     </td>
                     <td class="py-2 text-gray-500 dark:text-gray-400">{{ $registro->lineas_count }}</td>
                     <td class="py-2">
                         @if ($registro->entrega_confirmada_at)
-                            <span class="text-sm text-gray-700 dark:text-gray-300">{{ $registro->entregaConfirmadaPor?->name }} · {{ $registro->entrega_confirmada_at->format('d/m/Y') }}</span>
+                            <span class="text-sm text-gray-700 dark:text-gray-300">{{ $registro->entregaConfirmadaPor?->name }} · {{ $registro->entrega_confirmada_at->enHoraLocal()->format('d/m/Y') }}</span>
                         @else
                             <x-ui.badge color="amber">Por confirmar</x-ui.badge>
                         @endif
@@ -77,7 +77,7 @@
                     </div>
                     <div>
                         <dt class="text-gray-500 dark:text-gray-400">Enviada</dt>
-                        <dd class="text-gray-900 dark:text-gray-100">{{ $detalle->enviada_at?->format('d/m/Y') }}</dd>
+                        <dd class="text-gray-900 dark:text-gray-100">{{ $detalle->enviada_at?->enHoraLocal()?->format('d/m/Y') }}</dd>
                     </div>
                     <div>
                         <dt class="text-gray-500 dark:text-gray-400">Entrega prometida</dt>
@@ -99,7 +99,7 @@
 
                 @if ($detalle->entrega_confirmada_at)
                     <x-ui.alert variant="success">
-                        Entrega confirmada por {{ $detalle->entregaConfirmadaPor?->name }} el {{ $detalle->entrega_confirmada_at->format('d/m/Y H:i') }}.
+                        Entrega confirmada por {{ $detalle->entregaConfirmadaPor?->name }} el {{ $detalle->entrega_confirmada_at->enHoraLocal()->format('d/m/Y H:i') }}.
                         @if ($detalle->entrega_confirmada_notas)
                             <span class="block mt-1">Notas: {{ $detalle->entrega_confirmada_notas }}</span>
                         @endif

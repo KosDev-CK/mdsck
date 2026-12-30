@@ -67,6 +67,10 @@ return [
 
     'timezone' => 'UTC',
 
+    // Zona en la que se muestran las horas y se define "hoy" (ver
+    // App\Support\HoraLocal). La de arriba es la de almacenamiento: no cambiarla.
+    'display_timezone' => env('APP_DISPLAY_TIMEZONE', 'America/Mexico_City'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Locale Configuration

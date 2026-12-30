@@ -2,6 +2,7 @@
 
 namespace Modules\GestionTI\Support\Validacion;
 
+use App\Support\HoraLocal;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Modules\GestionTI\Models\Almacenamiento;
@@ -151,7 +152,7 @@ class RegistradorValidacion
             // "Fecha de Validación" / "Validado por": siempre el último que actualizó el activo.
             AssetCompliance::updateOrCreate(
                 ['asset_id' => $asset->id],
-                ['fecha_validacion' => now()->toDateString(), 'validado_por_id' => $validador->id]
+                ['fecha_validacion' => HoraLocal::hoy()->toDateString(), 'validado_por_id' => $validador->id]
             );
 
             return AssetValidationLog::create([

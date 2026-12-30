@@ -2,6 +2,7 @@
 
 namespace Modules\GestionTI\Livewire\Inventarios;
 
+use App\Support\HoraLocal;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
 use Modules\GestionTI\Support\Renovacion\ObsolescenciaDataset;
@@ -28,7 +29,7 @@ class RenovacionTecnologica extends Component
     {
         return [
             'filas' => ObsolescenciaDataset::construir(),
-            'generado' => now()->format('d/m/Y H:i'),
+            'generado' => HoraLocal::ahora()->format('d/m/Y H:i'),
         ];
     }
 
