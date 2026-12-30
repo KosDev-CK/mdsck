@@ -14,7 +14,8 @@ final class HoraLocal
 {
     public static function zona(): string
     {
-        return config('app.display_timezone');
+        // Con un caché de configuración anterior (durante un despliegue) la llave no existe.
+        return config('app.display_timezone') ?: 'America/Mexico_City';
     }
 
     public static function ahora(): Carbon
